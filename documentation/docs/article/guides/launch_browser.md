@@ -97,6 +97,25 @@ ensure
 end
 ```
 
+## Connect to an existing Chromium browser
+
+Use [`connect_over_cdp`](/docs/api/browser_type#connect_over_cdp) to inspect a running Chromium browser. Install the compatible `playwright-core` npm package for the local driver. You can skip `playwright-core install` if this script only connects to a remote browser.
+
+Set `CDP_URL` to the browser-level WebSocket URL from your browser provider. For a hosted example, see the [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections). Keep authenticated URLs out of source control and logs.
+
+```rb
+require 'playwright'
+
+Playwright.create(playwright_cli_executable_path: './node_modules/.bin/playwright-core') do |playwright|
+  playwright.chromium.connect_over_cdp(ENV.fetch('CDP_URL'), noDefaults: true) do |browser|
+    page = browser.contexts.first&.pages&.first
+    puts page.title if page
+  end
+end
+```
+
+`noDefaults: true` prevents Playwright from applying its default overrides to the existing context. Exiting the block closes the connection. The remote browser and its existing tabs remain open.
+
 ## Open new window and new tab
 
 Use `Browser#new_context` to prepare a new browser window and use `BrowserContext#new_page` to create a new tab.
