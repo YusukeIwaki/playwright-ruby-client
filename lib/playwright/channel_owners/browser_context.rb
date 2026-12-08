@@ -469,19 +469,11 @@ module Playwright
     end
 
     def expect_console_message(predicate: nil, timeout: nil, &block)
-      params = {
-        predicate: predicate,
-        timeout: timeout,
-      }.compact
-      expect_event(Events::BrowserContext::Console, params, &block)
+      expect_event(Events::BrowserContext::Console, predicate: predicate, timeout: timeout, &block)
     end
 
     def expect_page(predicate: nil, timeout: nil, &block)
-      params = {
-        predicate: predicate,
-        timeout: timeout,
-      }.compact
-      expect_event(Events::BrowserContext::Page, params, &block)
+      expect_event(Events::BrowserContext::Page, predicate: predicate, timeout: timeout, &block)
     end
 
     # called from Page#on_close with send(:remove_page, page), so keep private
