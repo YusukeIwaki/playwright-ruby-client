@@ -19,7 +19,10 @@ module Playwright
 
       def create
         tcp_socket = TCPSocket.new(@host, @port)
-        OpenSSL::SSL::SSLSocket.new(tcp_socket).tap(&:connect)
+        OpenSSL::SSL::SSLSocket.new(tcp_socket).tap do |socket|
+          socket.sync_close = true
+          socket.connect
+        end
       end
     end
 
@@ -104,11 +107,10 @@ module Playwright
       Thread.new do
         wait_for_data until @ready_state >= STATE_CLOSING
       rescue EOFError
-        # Google Chrome was gone.
-        # We have nothing todo. Just finish polling.
-        if @ready_state < STATE_CLOSING
-          handle_on_close(reason: 'Going Away', code: 1001)
-        end
+        handle_on_close(reason: 'Going Away', code: 1001) if @ready_state < STATE_CLOSING
+      rescue IOError
+        # A handshake timeout closes the socket while readpartial is blocked.
+        raise unless @ready_state == STATE_CLOSED
       end
     end
 
@@ -122,6 +124,11 @@ module Playwright
       return if @ready_state >= STATE_CLOSING
       @ready_state = STATE_CLOSING
       @driver.close(reason, code)
+    end
+
+    def disconnect
+      @ready_state = STATE_CLOSED
+      @impl.disconnect
     end
 
     def on_open(&block)
@@ -148,7 +155,7 @@ module Playwright
 
     private def handle_on_close(reason:, code:)
       @on_close&.call(reason, code)
-      @impl.disconnect
+      disconnect
     end
 
     private def handle_on_error(error_message:)

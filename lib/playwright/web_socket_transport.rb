@@ -6,9 +6,10 @@ module Playwright
   # ref: https://github.com/microsoft/playwright-python/blob/master/playwright/_impl/_transport.py
   class WebSocketTransport
     # @param ws_endpoint [String] EndpointURL of WebSocket
-    def initialize(ws_endpoint:, headers: {})
+    def initialize(ws_endpoint:, headers: {}, handshake_timeout: 0)
       @ws_endpoint = ws_endpoint
       @headers = headers
+      @handshake_timeout = handshake_timeout
       @debug = ENV['DEBUG'].to_s == 'true' || ENV['DEBUG'].to_s == '1'
     end
 
@@ -70,8 +71,21 @@ module Playwright
       ws.on_open do
         promise.fulfill(ws)
       end
-      ws.on_error do |error_message|
-        promise.reject(WebSocketClient::TransportError.new(error_message))
+      ws.on_error do |error|
+        if promise.fulfilled?
+          puts "[WebSocketTransport] error: #{error}"
+          @on_driver_crashed&.call
+        else
+          promise.reject(WebSocketClient::TransportError.new(error))
+        end
+      end
+      ws.on_close do |reason, code|
+        if promise.fulfilled?
+          puts "[WebSocketTransport] closed with code: #{code}, reason: #{reason}"
+          @on_driver_closed&.call(reason, code)
+        elsif !promise.rejected?
+          promise.reject(WebSocketClient::TransportError.new("Connection closed during WebSocket handshake: #{reason} (#{code})"))
+        end
       end
 
       # Some messages can be sent just after start, before setting @ws.on_message
@@ -81,14 +95,11 @@ module Playwright
       end
 
       ws.start
-      @ws = promise.value!
-      @ws.on_close do |reason, code|
-        puts "[WebSocketTransport] closed with code: #{code}, reason: #{reason}"
-        @on_driver_closed&.call(reason, code)
-      end
-      @ws.on_error do |error|
-        puts "[WebSocketTransport] error: #{error}"
-        @on_driver_crashed&.call
+      timeout = @handshake_timeout / 1000.0 if @handshake_timeout > 0
+      @ws = promise.value!(timeout)
+      unless @ws
+        ws.disconnect
+        raise TimeoutError.new(message: "WebSocket handshake timeout of #{@handshake_timeout}ms exceeded")
       end
     rescue Errno::ECONNREFUSED => err
       raise WebSocketClient::TransportError.new(err)

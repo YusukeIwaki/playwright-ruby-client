@@ -145,8 +145,9 @@ module Playwright
   #   ...
   # end
   #
+  # @param handshake_timeout [Numeric] WebSocket handshake timeout in milliseconds. Pass 0 to disable.
   # @experimental
-  module_function def connect_to_browser_server(ws_endpoint, browser_type: 'chromium', &block)
+  module_function def connect_to_browser_server(ws_endpoint, browser_type: 'chromium', handshake_timeout: TimeoutSettings::DEFAULT_TIMEOUT, &block)
     known_browser_types = ['chromium', 'firefox', 'webkit']
     unless known_browser_types.include?(browser_type)
       raise ArgumentError, "Unknown browser type: #{browser_type}. Known types are: #{known_browser_types.join(', ')}"
@@ -156,6 +157,7 @@ module Playwright
     require 'playwright/web_socket_transport'
 
     transport = WebSocketTransport.new(
+      handshake_timeout: handshake_timeout,
       ws_endpoint: ws_endpoint,
       headers: { 'x-playwright-browser' => browser_type },
     )
