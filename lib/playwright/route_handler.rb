@@ -35,6 +35,11 @@ module Playwright
       @url_value = url
       @url_matcher = UrlMatcher.new(url, base_url: base_url)
       @handler = handler
+      @mutex = Mutex.new
+      @idle = ConditionVariable.new
+      @active = 0
+      @stopped = false
+      @ignore_errors = false
       @counter =
         if times
           CountDown.new(times)
@@ -51,11 +56,37 @@ module Playwright
       @url_matcher.match?(url)
     end
 
-    def async_handle(route)
-      @counter.increment
+    def handle(route, handled)
+      @mutex.synchronize do
+        return false if @stopped
+        @counter.increment
+        @active += 1
+      end
 
-      Concurrent::Promises.future { @handler.call(route, route.request) }.rescue do |err|
+      begin
+        @handler.call(route, route.request)
+        handled.value!
+      rescue => err
+        if @mutex.synchronize { @ignore_errors }
+          return handled.fulfilled? && handled.value!
+        end
+        raise unless handled.fulfilled?
+
         puts err, err.backtrace
+        handled.value!
+      ensure
+        @mutex.synchronize do
+          @active -= 1
+          @idle.broadcast if @active.zero?
+        end
+      end
+    end
+
+    def stop(behavior)
+      @mutex.synchronize do
+        @stopped = true
+        @ignore_errors = behavior == 'ignoreErrors'
+        @idle.wait(@mutex) while behavior == 'wait' && @active > 0
       end
     end
 
