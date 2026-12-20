@@ -28,7 +28,7 @@ class RbsRenderer
 
         ClassRbsRenderer.new(target_class).render_lines.each { |line| data << "  #{line}" }
       end
-      data << '  def self.create: (playwright_cli_executable_path: String) { (Playwright) -> void } -> void'
+      data << '  def self.create: (playwright_cli_executable_path: String, ?env: Hash[String, String?]) { (Playwright) -> void } -> void'
       data << 'end'
     end
   end

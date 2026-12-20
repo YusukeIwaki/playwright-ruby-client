@@ -8,8 +8,10 @@ module Playwright
   # ref: https://github.com/microsoft/playwright-python/blob/master/playwright/_impl/_transport.py
   class Transport
     # @param playwright_cli_executable_path [String] path to playwright-cli.
-    def initialize(playwright_cli_executable_path:)
+    # @param env [Hash{String => String, nil}] additional environment variables for the driver process.
+    def initialize(playwright_cli_executable_path:, env: {})
       @driver_executable_path = playwright_cli_executable_path
+      @env = env.to_h
       @debug = ENV['DEBUG'].to_s == 'true' || ENV['DEBUG'].to_s == '1'
       @mutex = Mutex.new
     end
@@ -65,12 +67,12 @@ module Playwright
     private
 
     def run_driver_with_open3
-      Open3.popen3("#{@driver_executable_path} run-driver", { pgroup: true })
+      Open3.popen3(@env, "#{@driver_executable_path} run-driver", { pgroup: true })
     rescue ArgumentError => err
       # Windows doesn't accept pgroup parameter.
       # ArgumentError: wrong exec option symbol: pgroup
       if err.message =~ /pgroup/
-        Open3.popen3("#{@driver_executable_path} run-driver")
+        Open3.popen3(@env, "#{@driver_executable_path} run-driver")
       else
         raise
       end

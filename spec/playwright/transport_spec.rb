@@ -197,4 +197,66 @@ RSpec.describe Playwright::Transport do
       expect(received).to eq([{ 'id' => 1, 'result' => { 'ok' => true } }])
     end
   end
+
+  describe 'driver environment' do
+    # Stands in for the driver: prints the variable instead of speaking the protocol.
+    let(:print_env_command) { %("#{RbConfig.ruby}" -e "print ENV.fetch('PW_TRANSPORT_SPEC', 'unset')") }
+
+    def driver_output(transport)
+      stdin, stdout, stderr, thread = transport.send(:run_driver_with_open3)
+      stdin.close
+      output = stdout.read
+      thread.join
+      output
+    ensure
+      [stdin, stdout, stderr].each { |io| io.close if io && !io.closed? }
+    end
+
+    around do |example|
+      original = ENV['PW_TRANSPORT_SPEC']
+      begin
+        example.run
+      ensure
+        ENV['PW_TRANSPORT_SPEC'] = original
+      end
+    end
+
+    it 'passes env to the driver without changing ENV' do
+      ENV.delete('PW_TRANSPORT_SPEC')
+      transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command, env: { 'PW_TRANSPORT_SPEC' => 'driver' })
+
+      expect(driver_output(transport)).to eq('driver')
+      expect(ENV['PW_TRANSPORT_SPEC']).to be_nil
+    end
+
+    it 'inherits ENV when env is not given' do
+      ENV['PW_TRANSPORT_SPEC'] = 'inherited'
+      transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command)
+
+      expect(driver_output(transport)).to eq('inherited')
+    end
+
+    it 'inherits ENV when env is nil' do
+      ENV['PW_TRANSPORT_SPEC'] = 'inherited'
+      transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command, env: nil)
+
+      expect(driver_output(transport)).to eq('inherited')
+    end
+
+    it 'unsets inherited variables set to nil in env' do
+      ENV['PW_TRANSPORT_SPEC'] = 'inherited'
+      transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command, env: { 'PW_TRANSPORT_SPEC' => nil })
+
+      expect(driver_output(transport)).to eq('unset')
+    end
+
+    it 'passes env when retrying without pgroup' do
+      ENV.delete('PW_TRANSPORT_SPEC')
+      transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command, env: { 'PW_TRANSPORT_SPEC' => 'driver' })
+      allow(Open3).to receive(:popen3).and_call_original
+      allow(Open3).to receive(:popen3).with(anything, anything, { pgroup: true }).and_raise(ArgumentError, 'wrong exec option symbol: pgroup')
+
+      expect(driver_output(transport)).to eq('driver')
+    end
+  end
 end

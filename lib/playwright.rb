@@ -80,8 +80,10 @@ module Playwright
   # When we use this method without block, an instance of Playwright::Execution is returned
   # and we *must* call execution.stop on the end.
   # The instance of playwright is available by calling execution.playwright
-  module_function def create(playwright_cli_executable_path:, &block)
-    transport = Transport.new(playwright_cli_executable_path: playwright_cli_executable_path)
+  #
+  # env: additional environment variables passed to the driver process only, e.g. { 'NODE_EXTRA_CA_CERTS' => '/path/to/ca.pem' }.
+  module_function def create(playwright_cli_executable_path:, env: {}, &block)
+    transport = Transport.new(playwright_cli_executable_path: playwright_cli_executable_path, env: env)
     connection = Connection.new(transport)
     connection.async_run
 
