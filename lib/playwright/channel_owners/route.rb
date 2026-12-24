@@ -63,7 +63,7 @@ module Playwright
           if option_body
             option_body
           elsif path
-            File.read(path)
+            File.binread(path)
           else
             nil
           end
@@ -78,14 +78,15 @@ module Playwright
         end
 
         if content
-          if content.is_a?(String)
-            params[:body] = content
+          text = content.dup.force_encoding(Encoding::UTF_8)
+          if text.valid_encoding?
+            params[:body] = text
             params[:isBase64] = false
           else
             params[:body] = Base64.strict_encode64(content)
             params[:isBase64] = true
           end
-          param_headers['content-length'] ||= content.length.to_s
+          param_headers['content-length'] ||= content.bytesize.to_s
         end
 
         params[:status] = option_status || 200
