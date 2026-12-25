@@ -26,6 +26,7 @@ Gem::Specification.new do |spec|
         f.include?(".git") ||
         f.include?(".circleci") ||
         f.start_with?("development/") ||
+        f.start_with?("documentation/") ||
         f == "AGENTS.md" ||
         f.match(%r{\AAGENTS/.*\.md\z})
     end
