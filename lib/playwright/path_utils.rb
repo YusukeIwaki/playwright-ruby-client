@@ -1,0 +1,38 @@
+require 'pathname'
+
+module Playwright
+  module PathUtils
+    module_function
+
+    # Playwright 1.66 and later only accept absolute paths.
+    # An empty path means "not set", so it is left alone.
+    def absolute_path(path)
+      return if path.nil?
+      path = File.path(path) unless path.is_a?(String)
+      return path if path.empty?
+
+      path = utf8(path)
+      # Windows drive-relative (C:file) and rooted (\file) paths need the current drive or directory.
+      if File::ALT_SEPARATOR && path.match?(%r{\A(?:[a-z]:(?![/\\])|[/\\](?![/\\]))}i)
+        return File.absolute_path(path)
+      end
+
+      # Let the filesystem resolve .. after symlinks and preserve trailing separators.
+      return path if Pathname.new(path).absolute?
+
+      # Not Dir.pwd, which macOS converts to the locale's encoding.
+      File.join(utf8(File.absolute_path('.')), path)
+    end
+
+    # Ruby can label raw UTF-8 filesystem bytes with the locale's encoding.
+    # For other encodings, honor the caller's encoding even if the bytes look like UTF-8.
+    def utf8(name)
+      if name.encoding == Encoding::BINARY || name.encoding == Encoding.find('filesystem') || !name.valid_encoding?
+        utf8_name = name.dup.force_encoding(Encoding::UTF_8)
+        return utf8_name if utf8_name.valid_encoding?
+      end
+      name.encode(Encoding::UTF_8)
+    end
+    private_class_method :utf8
+  end
+end
