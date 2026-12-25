@@ -141,4 +141,71 @@ RSpec.describe 'Page#wait_for_url' do
       Timeout.timeout(1) { frame.wait_for_url('**/grid.html') }
     end
   end
+
+  # Not ported from upstream. In Ruby, events arrive on another thread,
+  # so the frame can navigate while wait_for_url is checking the current URL.
+  it 'should work when the page reaches the URL and moves on right after the current URL is checked', sinatra: true do
+    with_page do |page|
+      page.goto(server_empty_page)
+      grid_url = "#{server_prefix}/grid.html"
+      empty_page_url = server_empty_page
+      checked = false
+      pass_through_after_first_check = Class.new(Regexp) do
+        define_method(:match?) do |url|
+          super(url).tap do
+            unless checked
+              checked = true
+              page.goto(grid_url)
+              page.goto(empty_page_url)
+            end
+          end
+        end
+      end
+
+      page.wait_for_url(pass_through_after_first_check.new('grid\.html'), timeout: 2000)
+      expect(page.url).to eq(empty_page_url)
+    end
+  end
+
+  # Not ported from upstream.
+  it 'should wait for load when already at the URL with timeout: 0', sinatra: true do
+    css_request_promise = Concurrent::Promises.resolvable_future
+    css_response_promise = Concurrent::Promises.resolvable_future
+    sinatra.get('/one-style.css') do
+      css_request_promise.fulfill(:done)
+      css_response_promise.value!
+    end
+
+    with_page do |page|
+      page.goto("#{server_prefix}/one-style.html", waitUntil: 'commit')
+      css_request_promise.value!
+
+      wait_promise = Concurrent::Promises.future do
+        page.wait_for_url('**/one-style.html', timeout: 0)
+      end
+      sleep_a_bit_for_race_condition
+      expect(wait_promise).not_to be_resolved
+
+      css_response_promise.fulfill(:done)
+      Timeout.timeout(2) { wait_promise.value! }
+    end
+  end
+
+  # Not ported from upstream.
+  it 'should stop listening once it returns for the current URL', sinatra: true do
+    with_page do |page|
+      page.goto(server_empty_page)
+      checked_urls = []
+      recording_pattern = Class.new(Regexp) do
+        define_method(:match?) do |url|
+          checked_urls << url
+          super(url)
+        end
+      end
+
+      page.wait_for_url(recording_pattern.new('empty\.html'))
+      page.goto("#{server_prefix}/grid.html")
+      expect(checked_urls).to eq([server_empty_page])
+    end
+  end
 end
