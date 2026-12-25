@@ -1,4 +1,5 @@
 require 'spec_helper'
+require 'chunky_png'
 
 RSpec.describe 'Request.fulfill', sinatra: true do
   it 'should work' do
@@ -47,6 +48,61 @@ RSpec.describe 'Request.fulfill', sinatra: true do
       expect(response.status).to eq(201)
       expect(response.headers['content-type']).to eq('application/json')
       expect(page.evaluate('() => document.body.textContent')).to eq(JSON.generate({ bar: 'baz' }))
+    end
+  end
+
+  # https://github.com/microsoft/playwright/blob/v1.65.1/tests/page/page-request-fulfill.spec.ts
+  describe 'binary responses' do
+    let(:image_path) { File.join('spec', 'assets', 'pptr.png') }
+    let(:fetch_bytes) { "() => fetch('/image.png').then(async (res) => [res.headers.get('content-length'), Array.from(new Uint8Array(await res.arrayBuffer()))])" }
+
+    def expect_mock_image(page)
+      page.evaluate(<<~JAVASCRIPT, arg: server_prefix)
+        prefix => new Promise((resolve, reject) => {
+          const img = document.createElement('img');
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('Could not load the fulfilled PNG'));
+          img.src = prefix + '/does-not-exist.png';
+          document.body.appendChild(img);
+        })
+      JAVASCRIPT
+
+      screenshot = ChunkyPNG::Image.from_blob(page.query_selector('img').screenshot)
+      snapshot_path = File.join('spec', 'assets', 'request_fulfill', "mock-binary-response-#{browser.browser_type.name}.png")
+      snapshot = ChunkyPNG::Image.from_file(snapshot_path)
+      expect(screenshot.dimension).to eq(snapshot.dimension)
+
+      # WebKit can round an 8-bit color channel differently across platforms.
+      mismatched_pixels = screenshot.pixels.zip(snapshot.pixels).count do |actual, expected|
+        actual_channels = ChunkyPNG::Color.to_truecolor_alpha_bytes(actual)
+        expected_channels = ChunkyPNG::Color.to_truecolor_alpha_bytes(expected)
+        actual_channels.zip(expected_channels).any? { |a, b| (a - b).abs > 1 }
+      end
+      expect(mismatched_pixels).to eq(0)
+    end
+
+    it 'RO-101 should allow mocking binary responses' do
+      with_page do |page|
+        page.goto(server_empty_page)
+        page.route('**/*', -> (route, _) { route.fulfill(contentType: 'image/png', body: File.binread(image_path)) })
+        expect_mock_image(page)
+      end
+    end
+
+    it 'RO-103 should work with file path' do
+      with_page do |page|
+        page.goto(server_empty_page)
+        page.route('**/*', -> (route, _) { route.fulfill(contentType: 'shouldBeIgnored', path: image_path) })
+        expect_mock_image(page)
+      end
+    end
+
+    it 'should send the size in bytes for multibyte text' do
+      with_page do |page|
+        page.goto(server_empty_page)
+        page.route('**/image.png', -> (route, _) { route.fulfill(contentType: 'text/plain; charset=utf-8', body: 'こんにちは') })
+        expect(page.evaluate(fetch_bytes)).to eq(['15', 'こんにちは'.bytes])
+      end
     end
   end
 end
