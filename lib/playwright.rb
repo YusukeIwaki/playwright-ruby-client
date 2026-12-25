@@ -159,7 +159,10 @@ module Playwright
     transport = WebSocketTransport.new(
       handshake_timeout: handshake_timeout,
       ws_endpoint: ws_endpoint,
-      headers: { 'x-playwright-browser' => browser_type },
+      headers: {
+        'x-playwright-browser' => browser_type,
+        'User-Agent' => "Playwright/#{COMPATIBLE_PLAYWRIGHT_VERSION}",
+      },
     )
     connection = Connection.new(transport)
     connection.mark_as_remote

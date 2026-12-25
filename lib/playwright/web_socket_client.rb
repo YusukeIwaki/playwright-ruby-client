@@ -88,9 +88,11 @@ module Playwright
         handle_on_close(reason: event.reason, code: event.code)
       end
       @driver.on(:error) do |event|
-        if !handle_on_error(error_message: event.message)
-          raise TransportError.new(event.message)
+        message = event.message
+        if @driver.status == 428
+          message += ". Check that the server's major and minor versions match Playwright #{COMPATIBLE_PLAYWRIGHT_VERSION}."
         end
+        raise TransportError.new(message) unless handle_on_error(error_message: message)
       end
       @driver.on(:message) do |event|
         handle_on_message(event.data)
