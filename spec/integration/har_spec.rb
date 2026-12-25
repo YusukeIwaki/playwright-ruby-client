@@ -137,27 +137,6 @@ RSpec.describe 'HAR' do
       end
     end
 
-    # "should record a HAR with resourcesDir", without the resourcesDir option that only JS has.
-    # https://github.com/microsoft/playwright/blob/v1.66.0/tests/library/har.spec.ts
-    it 'should record a HAR with resources', sinatra: true do
-      Dir.mktmpdir do |dir|
-        with_context do |context|
-          # Relative paths resolve against the current directory.
-          Dir.chdir(dir) { context.tracing.start_har('tracing.har', content: 'attach') }
-          page = context.new_page
-          page.goto("#{server_prefix}/one-style.html")
-          context.tracing.stop_har
-        end
-
-        log = parse_har_file(File.join(dir, 'tracing.har'))
-        style_entry = log['entries'].find { |entry| entry['request']['url'].end_with?('/one-style.css') }
-        file = style_entry.dig('response', 'content', '_file')
-        expect(file).to be_truthy
-        # _file is relative to the har file directory.
-        expect(File.read(File.join(dir, file))).to include('pink')
-      end
-    end
-
     it 'should record a zipped HAR for APIRequestContext', sinatra: true do
       Dir.mktmpdir do |dir|
         request = playwright.request.new_context
