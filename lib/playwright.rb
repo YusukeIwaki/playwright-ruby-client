@@ -81,7 +81,9 @@ module Playwright
   # and we *must* call execution.stop on the end.
   # The instance of playwright is available by calling execution.playwright
   #
-  # env: additional environment variables passed to the driver process only, e.g. { 'NODE_EXTRA_CA_CERTS' => '/path/to/ca.pem' }.
+  # env: trusted environment variables to add to or override in the driver's environment,
+  # e.g. { 'NODE_EXTRA_CA_CERTS' => '/path/to/ca.pem' }. Child processes started by the
+  # driver, including browsers, may inherit these variables.
   module_function def create(playwright_cli_executable_path:, env: {}, &block)
     transport = Transport.new(playwright_cli_executable_path: playwright_cli_executable_path, env: env)
     connection = Connection.new(transport)
