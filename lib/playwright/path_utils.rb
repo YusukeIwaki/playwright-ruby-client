@@ -18,7 +18,9 @@ module Playwright
       path = utf8(path)
       # Windows drive-relative (C:file) and rooted (\file) paths need the current drive or directory.
       if File::ALT_SEPARATOR && path.match?(%r{\A(?:[a-z]:(?![/\\])|[/\\](?![/\\]))}i)
-        return File.absolute_path(path)
+        absolute_path = File.absolute_path(path)
+        # File.absolute_path drops the separator at the end.
+        return path.end_with?('/', '\\') ? File.join(absolute_path, '') : absolute_path
       end
 
       # Let the filesystem resolve .. after symlinks and preserve trailing separators.
