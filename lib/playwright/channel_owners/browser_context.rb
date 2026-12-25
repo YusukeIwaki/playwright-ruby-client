@@ -89,7 +89,7 @@ module Playwright
     private def initialize_har_from_options(record_har_path:, record_har_content:, record_har_omit_content:, record_har_url_filter:, record_har_mode:)
       return unless record_har_path
 
-      default_policy = record_har_path.match?(/\.zip\z/i) ? 'attach' : 'embed'
+      default_policy = PathUtils.zip_path?(record_har_path) ? 'attach' : 'embed'
       content_policy = record_har_content || (record_har_omit_content ? 'omit' : default_policy)
       @tracing.send(:record_into_har, record_har_path, nil,
         url: record_har_url_filter,
@@ -354,6 +354,7 @@ module Playwright
     end
 
     def route_from_har(har, notFound: nil, update: nil, updateContent: nil, updateMode: nil, url: nil)
+      har = PathUtils.absolute_path(har)
       if update
         @tracing.send(:record_into_har, har, nil, url: url, update_content: updateContent, update_mode: updateMode)
         return
@@ -361,7 +362,7 @@ module Playwright
 
       router = HarRouter.create(
         @connection.local_utils,
-        har.to_s,
+        har,
         notFound || "abort",
         url_match: url,
       )

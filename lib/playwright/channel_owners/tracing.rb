@@ -83,6 +83,7 @@ module Playwright
         return
       end
 
+      file_path = PathUtils.absolute_path(file_path)
       is_local = !@connection.remote?
       if is_local
         unless local_utils
@@ -135,11 +136,13 @@ module Playwright
 
     def start_har(path, content: nil, mode: nil, urlFilter: nil, resourcesDir: nil)
       raise 'HAR recording has already been started' if @har_id
-      if resourcesDir && path.match?(/\.zip\z/i)
+      path = PathUtils.absolute_path(path)
+      is_zip = PathUtils.zip_path?(path)
+      if resourcesDir && is_zip
         raise 'resourcesDir option is not compatible with a .zip har file'
       end
 
-      default_content = path.match?(/\.zip\z/i) ? 'attach' : 'embed'
+      default_content = is_zip ? 'attach' : 'embed'
       @har_id = record_into_har(path, nil,
         url: urlFilter,
         update_content: content || default_content,
@@ -159,10 +162,11 @@ module Playwright
     end
 
     private def record_into_har(har, page, url:, update_content:, update_mode:, resources_dir: nil)
+      resources_dir = PathUtils.absolute_path(resources_dir)
       options = {
         content: update_content || 'attach',
         mode: update_mode || 'minimal',
-        harPath: har.match?(/\.zip\z/i) ? nil : har,
+        harPath: PathUtils.zip_path?(har) ? nil : har,
         resourcesDir: resources_dir,
       }.compact
 
@@ -188,7 +192,7 @@ module Playwright
       return unless har_params
 
       path = har_params[:path]
-      is_zip = path.match?(/\.zip\z/i)
+      is_zip = PathUtils.zip_path?(path)
       local_utils = @connection.local_utils
 
       if !@connection.remote?

@@ -20,9 +20,21 @@ RSpec.describe 'BrowserContext.route_from_har' do
     end
   end
 
+  it 'should context.routeFromHAR with a file opened relative to the current directory' do
+    with_context do |context|
+      Dir.chdir(File.dirname(har_fulfill)) do
+        File.open(File.basename(har_fulfill)) { |file| context.route_from_har(file) }
+      end
+
+      page = context.new_page
+      page.goto('http://no.playwright/')
+      expect(page.evaluate('window.value')).to eq('foo')
+    end
+  end
+
   it 'should page.routeFromHAR, matching the method and following redirects' do
     with_page do |page|
-      page.route_from_har(har_fulfill)
+      File.open(har_fulfill) { |file| page.route_from_har(file) }
       page.goto('http://no.playwright/')
       # HAR contains a redirect for the script that should be followed automatically.
       expect(page.evaluate('window.value')).to eq('foo')

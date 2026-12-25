@@ -4,6 +4,10 @@ module Playwright
   module PathUtils
     module_function
 
+    def zip_path?(path)
+      path.match?(/\.zip\z/i)
+    end
+
     # Playwright 1.66 and later only accept absolute paths.
     # An empty path means "not set", so it is left alone.
     def absolute_path(path)

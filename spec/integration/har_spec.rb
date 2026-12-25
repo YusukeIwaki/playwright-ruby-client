@@ -137,6 +137,34 @@ RSpec.describe 'HAR' do
       end
     end
 
+    it 'should record a HAR to a path relative to the current directory', sinatra: true do
+      Dir.mktmpdir do |dir|
+        with_context do |context|
+          Dir.chdir(dir) { context.tracing.start_har('tracing.har') }
+          context.new_page.goto(server_empty_page)
+          context.tracing.stop_har
+        end
+
+        log = parse_har_file(File.join(dir, 'tracing.har'))
+        expect(log['entries'][0]['request']['url']).to eq(server_empty_page)
+      end
+    end
+
+    it 'should record a relative zipped HAR with UTF-8 bytes marked as ASCII', sinatra: true do
+      Dir.mktmpdir do |dir|
+        filename = '記録.har.zip'.dup.force_encoding(Encoding::US_ASCII)
+        with_context do |context|
+          Dir.chdir(dir) { context.tracing.start_har(filename) }
+          context.new_page.goto(server_empty_page)
+          context.tracing.stop_har
+        end
+
+        resources = parse_har_zip(File.join(dir, '記録.har.zip'))
+        log = JSON.parse(resources['har.har'])['log']
+        expect(log['entries'][0]['request']['url']).to eq(server_empty_page)
+      end
+    end
+
     it 'should record a zipped HAR for APIRequestContext', sinatra: true do
       Dir.mktmpdir do |dir|
         request = playwright.request.new_context
@@ -206,6 +234,20 @@ RSpec.describe 'HAR context lifecycle', sinatra: true do
       expect { context.close }.to raise_error(/ENOTDIR|ENOENT|EEXIST/)
       expect(closed.value!(5)).to eq(true)
       context.close
+    end
+  end
+
+  it 'should close the context when record_har_path is empty' do
+    context = browser.new_context(record_har_path: '')
+    context.new_page.goto(server_empty_page)
+    expect { context.close }.not_to raise_error
+  end
+
+  it 'should accept a record_har_path supplied as UTF-8 bytes' do
+    Dir.mktmpdir do |dir|
+      context = Dir.chdir(dir) { browser.new_context(record_har_path: '日本.har'.b) }
+      context.close
+      expect(JSON.parse(File.read(File.join(dir, '日本.har')))['log']['entries']).to eq([])
     end
   end
 
