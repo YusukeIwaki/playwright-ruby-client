@@ -117,28 +117,27 @@ module Playwright
       # However it is a little difficult to define wrapper for `handler` parameter in generate_api.
       # Just a workaround...
       Concurrent::Promises.future(PlaywrightApi.wrap(route)) do |wrapped_route|
-        handled = @routes.any? do |handler_entry|
+        routes = @routes
+        handled = routes.any? do |handler_entry|
+          break false unless routes.equal?(@routes)
           next false unless handler_entry.match?(route.request.url)
 
           promise = Concurrent::Promises.resolvable_future
           route.send(:set_handling_future, promise)
 
-          promise_handled = Concurrent::Promises.zip(
-            promise,
-            handler_entry.async_handle(wrapped_route)
-          ).value!.first
-
-          promise_handled
+          handler_entry.handle(wrapped_route, promise)
         end
 
-        @routes.reject!(&:expired?)
-        if @routes.count == 0
-          async_update_interception_patterns
+        # unroute_all updates interception itself after all pending handlers finish.
+        if routes.equal?(@routes)
+          expired = routes.reject!(&:expired?)
+          async_update_interception_patterns if expired && routes.empty?
         end
 
         unless handled
+          # Disabling interception may already have continued this request.
           route.send(:async_continue_route, internal: true).rescue do |err|
-            puts err, err.backtrace
+            puts err, err.backtrace unless err.message.include?('Route is already handled')
           end
         end
       end.rescue do |err|
@@ -342,7 +341,9 @@ module Playwright
     end
 
     def unroute_all(behavior: nil)
-      @routes.clear
+      removed = @routes
+      @routes = []
+      removed.each { |handler| handler.stop(behavior) }
       update_interception_patterns
     end
 
