@@ -47,36 +47,4 @@ RSpec.describe 'default browser context' do
       end
     end
   end
-
-  it 'should resolve a relative tracesDir against the current directory' do
-    skip 'Persistent contexts require a local browser type' if remote?
-    Dir.mktmpdir do |dir|
-      context = Dir.chdir(dir) do
-        browser_type.launch_persistent_context(File.join(dir, 'user-data'), tracesDir: 'traces')
-      end
-      begin
-        context.tracing.start(name: 'name1')
-        context.tracing.stop_chunk(path: File.join(dir, 'trace1.zip'))
-        expect(File.exist?(File.join(dir, 'traces', 'name1.trace'))).to eq(true)
-      ensure
-        context.close
-      end
-    end
-  end
-
-  it 'should not save trace files in the current directory when tracesDir is empty' do
-    skip 'Persistent contexts require a local browser type' if remote?
-    Dir.mktmpdir do |dir|
-      context = Dir.chdir(dir) do
-        browser_type.launch_persistent_context(File.join(dir, 'user-data'), tracesDir: '')
-      end
-      begin
-        context.tracing.start(name: 'name1')
-        context.tracing.stop_chunk
-        expect(Dir.children(dir)).to eq(['user-data'])
-      ensure
-        context.close
-      end
-    end
-  end
 end

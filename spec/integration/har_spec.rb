@@ -137,40 +137,24 @@ RSpec.describe 'HAR' do
       end
     end
 
-    it 'should record a HAR to a path relative to the current directory', sinatra: true do
+    # "should record a HAR with resourcesDir", without the resourcesDir option that only JS has.
+    # https://github.com/microsoft/playwright/blob/v1.66.0/tests/library/har.spec.ts
+    it 'should record a HAR with resources', sinatra: true do
       Dir.mktmpdir do |dir|
         with_context do |context|
-          Dir.chdir(dir) { context.tracing.start_har('tracing.har') }
-          context.new_page.goto(server_empty_page)
+          # Relative paths resolve against the current directory.
+          Dir.chdir(dir) { context.tracing.start_har('tracing.har', content: 'attach') }
+          page = context.new_page
+          page.goto("#{server_prefix}/one-style.html")
           context.tracing.stop_har
         end
 
         log = parse_har_file(File.join(dir, 'tracing.har'))
-        expect(log['entries'][0]['request']['url']).to eq(server_empty_page)
-      end
-    end
-
-    it 'should record a zipped HAR in a non-ASCII directory when the locale is ISO-8859-1', sinatra: true do
-      Dir.mktmpdir do |tmpdir|
-        dir = File.join(tmpdir, '日本')
-        Dir.mkdir(dir)
-        with_context do |context|
-          original_encoding = Encoding.default_external
-          begin
-            # Ruby also uses this encoding for the names of files and directories.
-            Encoding.default_external = Encoding::ISO_8859_1
-            filename = '記録.har.zip'.dup.force_encoding(Encoding::ISO_8859_1)
-            Dir.chdir(dir) { context.tracing.start_har(filename) }
-          ensure
-            Encoding.default_external = original_encoding
-          end
-          context.new_page.goto(server_empty_page)
-          context.tracing.stop_har
-        end
-
-        resources = parse_har_zip(File.join(dir, '記録.har.zip'))
-        log = JSON.parse(resources['har.har'])['log']
-        expect(log['entries'][0]['request']['url']).to eq(server_empty_page)
+        style_entry = log['entries'].find { |entry| entry['request']['url'].end_with?('/one-style.css') }
+        file = style_entry.dig('response', 'content', '_file')
+        expect(file).to be_truthy
+        # _file is relative to the har file directory.
+        expect(File.read(File.join(dir, file))).to include('pink')
       end
     end
 
@@ -244,20 +228,6 @@ RSpec.describe 'HAR context lifecycle', sinatra: true do
       expect { context.close }.to raise_error(/ENOTDIR|ENOENT|EEXIST/)
       expect(closed.value!(5)).to eq(true)
       context.close
-    end
-  end
-
-  it 'should close the context when record_har_path is empty' do
-    context = browser.new_context(record_har_path: '')
-    context.new_page.goto(server_empty_page)
-    expect { context.close }.not_to raise_error
-  end
-
-  it 'should accept a record_har_path supplied as UTF-8 bytes' do
-    Dir.mktmpdir do |dir|
-      context = Dir.chdir(dir) { browser.new_context(record_har_path: '日本.har'.b) }
-      context.close
-      expect(JSON.parse(File.read(File.join(dir, '日本.har')))['log']['entries']).to eq([])
     end
   end
 

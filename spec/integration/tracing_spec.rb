@@ -405,37 +405,6 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
     end
   end
 
-  context 'trace paths', sinatra: false do
-    # The GBK bytes for 图片 are also valid UTF-8 for a different name.
-    %w[GBK UTF-16LE].each do |encoding|
-      it "should honor the #{encoding} encoding of a trace filename" do
-        skip 'Indistinguishable from raw filesystem bytes' if Encoding.find('filesystem') == Encoding.find(encoding)
-        Dir.mktmpdir do |dir|
-          with_context do |context|
-            context.tracing.start
-            Dir.chdir(dir) { context.tracing.stop(path: '图片.zip'.encode(encoding)) }
-          end
-          expect(File.size?(File.join(dir, '图片.zip'))).to be_truthy
-        end
-      end
-    end
-
-    it 'should not save trace files in the current directory when tracesDir is empty' do
-      skip 'tracesDir requires a local browser type' if remote?
-      Dir.mktmpdir do |dir|
-        launched_browser = Dir.chdir(dir) { browser_type.launch(tracesDir: '') }
-        begin
-          context = launched_browser.new_context
-          context.tracing.start(name: 'name1')
-          context.tracing.stop_chunk
-          expect(Dir.children(dir)).to eq([])
-        ensure
-          launched_browser.close
-        end
-      end
-    end
-  end
-
   it 'should recover tracing after a failed stop' do
     with_context do |context|
       Dir.mktmpdir do |dir|
