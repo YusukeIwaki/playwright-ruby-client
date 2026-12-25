@@ -13,4 +13,10 @@ RSpec.describe 'Browser' do
     expect(events).to eq([context])
     context.close
   end
+
+  it 'should release closed contexts' do
+    children = browser.instance_variable_get(:@impl).instance_variable_get(:@objects)
+    browser.new_context.close
+    expect { 3.times { browser.new_context.close } }.not_to change { children.size }
+  end
 end
