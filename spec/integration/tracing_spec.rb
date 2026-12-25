@@ -345,7 +345,7 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
   end
 
   # https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/tracing.spec.ts
-  # The relative path comes from v1.66.0.
+  # Uses a relative path, as this test does since v1.66.0.
   it 'should respect tracesDir and name' do
     skip 'tracesDir requires a local browser type' if remote?
     Dir.mktmpdir do |dir|
@@ -383,7 +383,7 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
   end
 
   # https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/tracing.spec.ts
-  # The relative path comes from v1.66.0.
+  # Uses a relative path, as this test does since v1.66.0.
   it 'should overwrite existing file' do
     with_context do |context|
       page = context.new_page
