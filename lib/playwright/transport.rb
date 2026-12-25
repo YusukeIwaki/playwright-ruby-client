@@ -79,13 +79,13 @@ module Playwright
     def handle_stdout(packet_size: 32_768)
       while chunk = @stdout.read(4)
         length = chunk.unpack1('V') # unsigned 32bit, little endian
-        buffer = StringIO.new
+        # Driver frames contain UTF-8 JSON regardless of the Ruby process's locale.
+        buffer = StringIO.new(''.b)
         (length / packet_size).to_i.times do
           buffer << @stdout.read(packet_size)
         end
         buffer << @stdout.read(length % packet_size)
-        buffer.rewind
-        obj = JSON.parse(buffer.read)
+        obj = JSON.parse(buffer.string)
 
         debug_recv_message(obj) if @debug
         @on_message&.call(obj)

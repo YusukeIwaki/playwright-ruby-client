@@ -181,20 +181,24 @@ RSpec.describe Playwright::Transport do
       expect(closed).to eq(true)
     end
 
-    it 'dispatches received messages' do
+    it 'dispatches UTF-8 messages even when the locale is ASCII' do
       reader, writer = IO.pipe
-      payload = JSON.dump({ 'id' => 1, 'result' => { 'ok' => true } })
+      message = { 'id' => 1, 'result' => { 'entries' => [{ 'value' => '/日本/test.har' }] } }
+      payload = JSON.dump(message).b
       writer.write([payload.bytesize].pack('V') + payload)
       writer.close
       transport.instance_variable_set(:@stdout, reader)
       received = []
       transport.on_message_received { |msg| received << msg }
+      original_encoding = Encoding.default_external
       begin
+        Encoding.default_external = Encoding::US_ASCII
         transport.send(:handle_stdout)
       ensure
+        Encoding.default_external = original_encoding
         reader.close unless reader.closed?
       end
-      expect(received).to eq([{ 'id' => 1, 'result' => { 'ok' => true } }])
+      expect(received).to eq([message])
     end
   end
 end
