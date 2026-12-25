@@ -150,11 +150,20 @@ RSpec.describe 'HAR' do
       end
     end
 
-    it 'should record a relative zipped HAR with UTF-8 bytes marked as ASCII', sinatra: true do
-      Dir.mktmpdir do |dir|
-        filename = '記録.har.zip'.dup.force_encoding(Encoding::US_ASCII)
+    it 'should record a zipped HAR in a non-ASCII directory when the locale is ISO-8859-1', sinatra: true do
+      Dir.mktmpdir do |tmpdir|
+        dir = File.join(tmpdir, '日本')
+        Dir.mkdir(dir)
         with_context do |context|
-          Dir.chdir(dir) { context.tracing.start_har(filename) }
+          original_encoding = Encoding.default_external
+          begin
+            # Ruby also uses this encoding for the names of files and directories.
+            Encoding.default_external = Encoding::ISO_8859_1
+            filename = '記録.har.zip'.dup.force_encoding(Encoding::ISO_8859_1)
+            Dir.chdir(dir) { context.tracing.start_har(filename) }
+          ensure
+            Encoding.default_external = original_encoding
+          end
           context.new_page.goto(server_empty_page)
           context.tracing.stop_har
         end
@@ -187,7 +196,8 @@ RSpec.describe 'HAR' do
         resources_dir = File.join(dir, 'har-resources')
 
         with_context do |context|
-          context.tracing.start_har(har_path, content: 'attach', resourcesDir: resources_dir)
+          # Relative paths resolve against the current directory.
+          Dir.chdir(dir) { context.tracing.start_har('tracing.har', content: 'attach', resourcesDir: 'har-resources') }
           page = context.new_page
           page.goto("#{server_prefix}/one-style.html")
           context.tracing.stop_har

@@ -344,18 +344,68 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
     end
   end
 
-  context 'trace paths', sinatra: false do
-    it 'should save a trace to a path relative to the current directory' do
-      with_context do |context|
-        context.tracing.start
-        Dir.mktmpdir do |dir|
-          Dir.chdir(dir) { context.tracing.stop(path: 'trace.zip') }
-          events, = read_trace(File.join(dir, 'trace.zip'))
-          expect(events.first['type']).to eq('context-options')
-        end
+  # https://github.com/microsoft/playwright/blob/v1.66.0/tests/library/tracing.spec.ts
+  it 'should respect tracesDir and name' do
+    skip 'tracesDir requires a local browser type' if remote?
+    Dir.mktmpdir do |dir|
+      traces_dir = File.join(dir, 'traces')
+      # A relative path resolves against the current directory.
+      launched_browser = Dir.chdir(dir) { browser_type.launch(tracesDir: 'traces') }
+      begin
+        context = launched_browser.new_context
+        page = context.new_page
+
+        context.tracing.start(name: 'name1', snapshots: true)
+        page.goto("#{server_prefix}/one-style.html")
+        context.tracing.stop_chunk(path: File.join(dir, 'trace1.zip'))
+        expect(Dir.children(traces_dir)).to include('name1.trace', 'name1.network')
+
+        context.tracing.start_chunk(name: 'name2')
+        page.goto("#{server_prefix}/har.html")
+        context.tracing.stop(path: File.join(dir, 'trace2.zip'))
+        expect(Dir.children(traces_dir)).to include('name2.trace', 'name2.network')
+      ensure
+        launched_browser.close
+      end
+
+      resource_names = ->(resources) { resources.keys.map { |name| name.sub(%r{\Aresources/.*\.(html|css)\z}, 'resources/XXX.\\1') }.sort }
+      goto_urls = ->(events) { events.select { |event| event['type'] == 'before' && event['method'] == 'goto' }.map { |event| event['params']['url'] } }
+
+      events, resources = read_trace(File.join(dir, 'trace1.zip'))
+      expect(goto_urls.call(events)).to eq(["#{server_prefix}/one-style.html"])
+      expect(resource_names.call(resources)).to eq(%w[resources/XXX.css resources/XXX.html trace.network trace.stacks trace.trace])
+
+      events, resources = read_trace(File.join(dir, 'trace2.zip'))
+      expect(goto_urls.call(events)).to eq(["#{server_prefix}/har.html"])
+      expect(resource_names.call(resources)).to eq(%w[resources/XXX.css resources/XXX.html resources/XXX.html trace.network trace.stacks trace.trace])
+    end
+  end
+
+  # https://github.com/microsoft/playwright/blob/v1.66.0/tests/library/tracing.spec.ts
+  it 'should overwrite existing file' do
+    with_context do |context|
+      page = context.new_page
+      Dir.mktmpdir do |dir|
+        trace_path = File.join(dir, 'trace1.zip')
+
+        context.tracing.start(screenshots: true, snapshots: true, sources: true)
+        page.goto(server_empty_page)
+        page.content = '<button>Click</button>'
+        page.click('"Click"')
+        context.tracing.stop(path: trace_path)
+        _, resources = read_trace(trace_path)
+        expect(resources.keys.count { |name| name.end_with?('.html') }).to eq(1)
+
+        context.tracing.start(screenshots: true, snapshots: true, sources: true)
+        # A relative path resolves against the current directory.
+        Dir.chdir(dir) { context.tracing.stop(path: 'trace1.zip') }
+        _, resources = read_trace(trace_path)
+        expect(resources.keys.count { |name| name.end_with?('.html') }).to eq(0)
       end
     end
+  end
 
+  context 'trace paths', sinatra: false do
     # The GBK bytes for 图片 are also valid UTF-8 for a different name.
     %w[GBK UTF-16LE].each do |encoding|
       it "should honor the #{encoding} encoding of a trace filename" do
@@ -366,21 +416,6 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
             Dir.chdir(dir) { context.tracing.stop(path: '图片.zip'.encode(encoding)) }
           end
           expect(File.size?(File.join(dir, '图片.zip'))).to be_truthy
-        end
-      end
-    end
-
-    it 'should resolve a relative tracesDir against the current directory' do
-      skip 'tracesDir requires a local browser type' if remote?
-      Dir.mktmpdir do |dir|
-        launched_browser = Dir.chdir(dir) { browser_type.launch(tracesDir: 'traces') }
-        begin
-          context = launched_browser.new_context
-          context.tracing.start(name: 'name1')
-          context.tracing.stop_chunk(path: File.join(dir, 'trace1.zip'))
-          expect(File.exist?(File.join(dir, 'traces', 'name1.trace'))).to eq(true)
-        ensure
-          launched_browser.close
         end
       end
     end
