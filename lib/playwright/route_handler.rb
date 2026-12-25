@@ -1,32 +1,5 @@
 module Playwright
   class RouteHandler
-    class CountDown
-      def initialize(count)
-        @count = count
-      end
-
-      def increment
-        return false if expired?
-
-        @count = @count - 1
-        true
-      end
-
-      def expired?
-        @count <= 0
-      end
-    end
-
-    class StubCounter
-      def increment
-        true
-      end
-
-      def expired?
-        false
-      end
-    end
-
     # @param url [String]
     # @param base_url [String|nil]
     # @param handler [Proc]
@@ -38,14 +11,8 @@ module Playwright
       @mutex = Mutex.new
       @idle = ConditionVariable.new
       @active = 0
-      @stopped = false
       @ignore_errors = false
-      @counter =
-        if times
-          CountDown.new(times)
-        else
-          StubCounter.new
-        end
+      @remaining = times
     end
 
     def as_pattern
@@ -56,13 +23,18 @@ module Playwright
       @url_matcher.match?(url)
     end
 
-    def handle(route, handled)
+    # Reserve an invocation while the owner still holds the route list lock.
+    def reserve_invocation
       @mutex.synchronize do
-        return false if @stopped
-        @counter.increment
         @active += 1
-      end
+        return false unless @remaining
 
+        @remaining -= 1
+        @remaining <= 0
+      end
+    end
+
+    def handle(route, handled)
       begin
         @handler.call(route, route.request)
         handled.value!
@@ -84,14 +56,9 @@ module Playwright
 
     def stop(behavior)
       @mutex.synchronize do
-        @stopped = true
         @ignore_errors = behavior == 'ignoreErrors'
         @idle.wait(@mutex) while behavior == 'wait' && @active > 0
       end
-    end
-
-    def expired?
-      @counter.expired?
     end
 
     def same_value?(url:, handler: nil)
