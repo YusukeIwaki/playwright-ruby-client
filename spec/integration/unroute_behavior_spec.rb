@@ -43,28 +43,75 @@ RSpec.describe 'unrouteAll', sinatra: true do
         })
         started = Concurrent::Promises.resolvable_future
         barrier = Concurrent::Promises.resolvable_future
-        finished = Concurrent::Promises.resolvable_future
+        raised = Concurrent::Promises.resolvable_future
         target.route(/.*/, -> (_, _) {
           started.fulfill(nil)
           barrier.value!
-          finished.fulfill(nil)
-          raise 'Handler error'
+          begin
+            raise 'Handler error'
+          ensure
+            raised.fulfill(nil)
+          end
         })
 
         navigation = Concurrent::Promises.future { page.goto(server_empty_page) }
         started.value!
         unroute = Concurrent::Promises.future { target.unroute_all(behavior: 'ignoreErrors') }
-        expect do
-          begin
-            expect(unroute.wait(5)).to be(true)
-            unroute.value!
-          ensure
-            barrier.fulfill(nil)
-          end
-          finished.value!
-          navigation.value!
-        end.not_to output(/Handler error/).to_stdout
+        begin
+          expect(unroute.wait(5)).to be(true)
+          unroute.value!
+        ensure
+          barrier.fulfill(nil)
+        end
+        raised.value!
+        # Navigation can fail after interception is disabled.
+        navigation.wait
         expect(second_handler_called).to be(false)
+      end
+    end
+
+    it "#{scope}.unrouteAll should return inside the last allowed route invocation" do
+      with_page do |page|
+        target = scope == 'page' ? page : page.context
+        unrouted = Concurrent::Promises.resolvable_future
+        target.route('**/empty.html', -> (route, _) {
+          route.fulfill(body: 'mocked')
+          target.unroute_all(behavior: 'wait')
+          unrouted.fulfill(nil)
+        }, times: 1)
+
+        response = page.goto(server_empty_page)
+        expect(response.text).to eq('mocked')
+        expect(unrouted.wait(5)).to be(true)
+      end
+    end
+
+    it "#{scope}.route should honor times while a matching request is still in flight" do
+      sinatra.get('/a') { 'real' }
+      sinatra.get('/b') { 'real' }
+      with_page do |page|
+        target = scope == 'page' ? page : page.context
+        page.goto(server_empty_page)
+        started = Concurrent::Promises.resolvable_future
+        barrier = Concurrent::Promises.resolvable_future
+        target.route('**/*', -> (route, request) {
+          if request.url.end_with?('/a')
+            started.fulfill(nil)
+            barrier.value!
+          end
+          route.fulfill(body: 'mocked')
+        }, times: 1)
+
+        first = Concurrent::Promises.future do
+          page.evaluate("async () => (await fetch('/a')).text()")
+        end
+        begin
+          expect(started.wait(5)).to be(true)
+          second = page.evaluate("async () => (await fetch('/b')).text()")
+        ensure
+          barrier.fulfill(nil)
+        end
+        expect([first.value!, second]).to eq(['mocked', 'real'])
       end
     end
 

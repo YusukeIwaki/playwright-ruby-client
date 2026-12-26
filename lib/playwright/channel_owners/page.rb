@@ -26,6 +26,7 @@ module Playwright
       @workers = Set.new
       @bindings = {}
       @routes = []
+      @routes_mutex = Mutex.new
 
       @main_frame = ChannelOwners::Frame.from(@initializer['mainFrame'])
       @main_frame.send(:update_page_from_page, self)
@@ -117,21 +118,32 @@ module Playwright
       # However it is a little difficult to define wrapper for `handler` parameter in generate_api.
       # Just a workaround...
       Concurrent::Promises.future(PlaywrightApi.wrap(route)) do |wrapped_route|
-        routes = @routes
-        handled = routes.any? do |handler_entry|
-          break false unless routes.equal?(@routes)
+        routes, handlers = @routes_mutex.synchronize { [@routes, @routes.dup] }
+        handled = handlers.any? do |handler_entry|
           next false unless handler_entry.match?(route.request.url)
+
+          last_invocation = false
+          reserved = @routes_mutex.synchronize do
+            next false unless routes.equal?(@routes) && routes.include?(handler_entry)
+
+            last_invocation = handler_entry.reserve_invocation
+            routes.delete(handler_entry) if last_invocation
+            true
+          end
+          next false unless reserved
 
           promise = Concurrent::Promises.resolvable_future
           route.send(:set_handling_future, promise)
+          result = handler_entry.handle(wrapped_route, promise)
 
-          handler_entry.handle(wrapped_route, promise)
-        end
-
-        # unroute_all updates interception itself after all pending handlers finish.
-        if routes.equal?(@routes)
-          expired = routes.reject!(&:expired?)
-          async_update_interception_patterns if expired && routes.empty?
+          # The last invocation still needs interception until it has handled its request.
+          # If unroute_all replaced the list, it owns the interception update.
+          if last_invocation
+            @routes_mutex.synchronize do
+              async_update_interception_patterns if routes.equal?(@routes) && routes.empty?
+            end
+          end
+          result
         end
 
         unless handled
@@ -433,21 +445,26 @@ module Playwright
 
     def route(url, handler, times: nil)
       entry = RouteHandler.new(url, @browser_context.send(:base_url), handler, times)
-      @routes.unshift(entry)
+      @routes_mutex.synchronize { @routes.unshift(entry) }
       update_interception_patterns
       DisposableStub.new { unroute(url, handler: handler) }
     end
 
     def unroute_all(behavior: nil)
-      removed = @routes
-      @routes = []
+      removed = @routes_mutex.synchronize do
+        current = @routes
+        @routes = []
+        current
+      end
       removed.each { |handler| handler.stop(behavior) }
       update_interception_patterns
     end
 
     def unroute(url, handler: nil)
-      @routes.reject! do |handler_entry|
-        handler_entry.same_value?(url: url, handler: handler)
+      @routes_mutex.synchronize do
+        @routes.reject! do |handler_entry|
+          handler_entry.same_value?(url: url, handler: handler)
+        end
       end
       update_interception_patterns
     end
@@ -473,8 +490,9 @@ module Playwright
     end
 
     private def update_interception_patterns
-      patterns = RouteHandler.prepare_interception_patterns(@routes)
-      @channel.send_message_to_server('setNetworkInterceptionPatterns', patterns: patterns)
+      update = @routes_mutex.synchronize { async_update_interception_patterns }
+      update.value!
+      nil
     end
 
     def screenshot(
