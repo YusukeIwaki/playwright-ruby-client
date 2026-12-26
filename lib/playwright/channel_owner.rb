@@ -57,11 +57,12 @@ module Playwright
     # used only from Connection. Not intended for public use. So keep private.
     private def dispose!(reason: nil)
       # Clean up from parent and connection.
+      @parent&.send(:delete_object_from_child, @guid)
       @connection.send(:delete_object_from_channel_owner, @guid)
       @was_collected = reason == 'gc'
 
       # Dispose all children.
-      @objects.each_value { |object| object.send(:dispose!, reason: reason) }
+      @objects.values.each { |object| object.send(:dispose!, reason: reason) }
       @objects.clear
     end
 
