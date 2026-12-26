@@ -32,3 +32,20 @@ Playwright.create(playwright_cli_executable_path: './node_modules/.bin/playwrigh
   # ...
 end
 ```
+
+## Configuring the driver environment
+
+Use `env:` on `Playwright.create` to configure the local Node.js driver. For example, to add a trusted certificate authority for the driver's HTTPS connections:
+
+```ruby
+Playwright.create(
+  playwright_cli_executable_path: './node_modules/.bin/playwright-core',
+  env: { 'NODE_EXTRA_CA_CERTS' => '/path/to/ca.pem' }
+) do |playwright|
+  # ...
+end
+```
+
+The driver inherits the Ruby process's environment by default. Entries in `env:` add or override variables in the driver's environment, and a `nil` value removes an inherited variable. The Ruby process keeps its own `ENV`. Browsers and other child processes started by the driver may inherit these variables.
+
+Supply `env:` from trusted application configuration. Environment variables such as `NODE_OPTIONS` can change which code the driver loads at startup. If users can configure driver settings, allow only the keys and values needed for that feature.
