@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-aria-snapshot.spec.ts
 require "playwright/test"
 
 # https://github.com/microsoft/playwright/blob/v1.65.1/tests/page/page-aria-snapshot.spec.ts
@@ -29,6 +30,27 @@ RSpec.describe 'ariaSnapshot' do
     raise 'Expected assertion to fail'
   rescue RSpec::Expectations::ExpectationNotMetError => err
     err.message
+  end
+
+  it 'AR-173 should snapshot option and optgroup with label attribute' do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <select size=3>
+          <optgroup label="Sizes">
+            <option label="Small">S - small size</option>
+            <option label="">Medium</option>
+            <option>Large</option>
+          </optgroup>
+        </select>
+      HTML
+      check_and_match_snapshot(page.locator('body'), <<~YAML)
+        - listbox:
+          - group "Sizes":
+            - option "Small"
+            - option "Medium"
+            - option "Large"
+      YAML
+    end
   end
 
   it 'should snapshot' do

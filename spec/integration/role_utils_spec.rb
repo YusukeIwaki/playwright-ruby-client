@@ -26,3 +26,27 @@ RSpec.describe 'role utils' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/role-utils.spec.ts
+RSpec.describe 'role-utils' do
+  include Playwright::Test::Matchers
+
+  it 'AR-172 option and optgroup should use label attribute' do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <select size=3>
+          <optgroup label="Sizes">
+            <option id=labeled label="Small">S - small size</option>
+            <option id=empty label="">Medium</option>
+            <option id=plain>Large</option>
+          </optgroup>
+        </select>
+      HTML
+      [['optgroup', 'group', 'Sizes'], ['#labeled', 'option', 'Small'],
+       ['#empty', 'option', 'Medium'], ['#plain', 'option', 'Large']].each do |selector, role, name|
+        expect(page.locator(selector)).to have_role(role)
+        expect(page.locator(selector)).to have_accessible_name(name)
+      end
+    end
+  end
+end
