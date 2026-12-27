@@ -245,3 +245,23 @@ RSpec.describe 'chromium' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/extensions.spec.ts
+RSpec.describe 'extensions' do
+  it 'CR-037 should give access to the service worker' do
+    skip unless chromium? && !remote?
+    extension = File.expand_path('../assets/extension-mv3-simple', __dir__)
+    timezone = with_page { |page| page.evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone') }
+    timezone_id = timezone == 'Asia/Tokyo' ? 'America/Jamaica' : 'Asia/Tokyo'
+    args = ["--disable-extensions-except=#{extension}", "--load-extension=#{extension}"]
+    browser_type.launch_persistent_context('', channel: 'chromium', args: args, timezoneId: timezone_id) do |context|
+      worker = context.service_workers.first || context.expect_event('serviceworker', timeout: 5000) {}
+      expect(context.service_workers).to include(worker)
+      Timeout.timeout(5) { sleep 0.05 until worker.evaluate('globalThis.MAGIC') == 42 }
+      expect(worker.evaluate('globalThis.initialTimezone')).to eq(
+        'timezone' => timezone_id,
+        'localDate' => timezone_id == 'Asia/Tokyo' ? '2030-01-01T14:00:00.000Z' : '2030-01-02T04:00:00.000Z',
+      )
+    end
+  end
+end
