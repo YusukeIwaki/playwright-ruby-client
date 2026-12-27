@@ -21,3 +21,16 @@ RSpec.describe 'BrowserContext#cookies' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-add-cookies.spec.ts
+RSpec.describe 'browsercontext-add-cookies' do
+  it 'CO-032 should set cookie with reasonable defaults', sinatra: true do
+    with_context do |context|
+      context.add_cookies([{ url: server_prefix, name: 'defaults', value: '123456' }])
+      context.add_cookies([{ url: "#{server_prefix}/foo/bar", name: 'default-path', value: 'test' }])
+      cookie = context.cookies.find { |item| item['name'] == 'default-path' }
+      expect(cookie['path']).to eq('/foo')
+      expect(context.cookies(urls: "#{server_prefix}/foo").map { |item| item['name'] }.sort).to eq(%w[default-path defaults])
+    end
+  end
+end
