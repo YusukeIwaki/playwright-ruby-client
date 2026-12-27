@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/page-clock.spec.ts
 
 # https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/page-clock.spec.ts
 RSpec.describe 'Clock API' do
@@ -211,11 +212,21 @@ RSpec.describe 'Clock API' do
       expect(calls).to be_empty
     end
 
-    it 'replace global setInterval' do
-      page.evaluate('async () => { setInterval(window.stub, 500) }')
+    it 'CK-022 replaces global setInterval' do
+      interval = page.evaluate('() => setInterval(window.stub, 500)')
       page.clock.run_for(1000)
       wait_for_async_evaluation
       expect(calls.size).to eq(2)
+      page.evaluate('id => { clearInterval(id); setInterval(window.stub); }', arg: interval)
+      page.clock.fast_forward(0)
+      wait_for_async_evaluation
+      expect(calls.size).to eq(3)
+      page.clock.fast_forward(1000)
+      wait_for_async_evaluation
+      expect(calls.size).to eq(4)
+      page.clock.run_for(10)
+      wait_for_async_evaluation
+      expect(calls.size).to eq(14)
     end
 
     it 'replace global clearInterval' do
