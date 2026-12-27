@@ -965,3 +965,49 @@ RSpec.describe 'page-aria-snapshot-json' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-aria-snapshot-json.spec.ts
+RSpec.describe 'page-aria-snapshot-json' do
+  include Playwright::Test::Matchers
+
+  it 'AR-097 should snapshot flags as properties' do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <input type="checkbox" title="Check" checked required>
+        <button disabled aria-required="true">Click</button>
+        <input type="email" aria-label="Email" required aria-required="false">
+        <textarea aria-label="Notes" required></textarea>
+        <select aria-label="Country" required></select>
+        <div role="textbox" aria-label="Custom" aria-required="TrUe"></div>
+        <input aria-label="Optional" aria-required="false">
+      HTML
+      expected = [
+        { 'role' => 'checkbox', 'name' => 'Check', 'checked' => true, 'required' => true },
+        { 'role' => 'button', 'name' => 'Click', 'disabled' => true },
+        { 'role' => 'textbox', 'name' => 'Email', 'required' => true },
+        { 'role' => 'textbox', 'name' => 'Notes', 'required' => true },
+        { 'role' => 'combobox', 'name' => 'Country', 'required' => true },
+        { 'role' => 'textbox', 'name' => 'Custom', 'required' => true },
+        { 'role' => 'textbox', 'name' => 'Optional' },
+      ]
+      expect(page.aria_snapshot_json).to eq(expected)
+      expect(page.locator('body').aria_snapshot_json).to eq(expected)
+      expect(page.locator('body').aria_snapshot).to eq(<<~YAML.chomp)
+        - checkbox "Check" [checked] [required]
+        - button "Click" [disabled]
+        - textbox "Email" [required]
+        - textbox "Notes" [required]
+        - combobox "Country" [required]
+        - textbox "Custom" [required]
+        - textbox "Optional"
+      YAML
+      expect(page).to match_aria_snapshot(<<~YAML)
+        - textbox "Email" [required]
+        - textbox "Custom" [required=true]
+        - textbox "Optional" [required=false]
+      YAML
+      expect(page).not_to match_aria_snapshot('- textbox "Email" [required=false]')
+      expect(page).not_to match_aria_snapshot('- textbox "Optional" [required]')
+    end
+  end
+end
