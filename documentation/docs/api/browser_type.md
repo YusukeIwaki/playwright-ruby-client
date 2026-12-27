@@ -26,6 +26,7 @@ def connect(
       endpoint,
       exposeNetwork: nil,
       headers: nil,
+      launchOptions: nil,
       slowMo: nil,
       timeout: nil,
       &block)

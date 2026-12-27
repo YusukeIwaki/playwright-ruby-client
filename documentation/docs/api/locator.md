@@ -128,7 +128,7 @@ Below is the HTML markup and the respective ARIA snapshot:
 ```
 
 An AI-optimized snapshot, controlled by `mode`, is different from a default snapshot:
-1. Includes element references `[ref=e2]`. 2. Does not wait for an element matching the locator, and throws when no elements match. 3. Includes snapshots of `<iframe>`s inside the target. 4. Can omit names that repeat printed descendants, such as a heading containing a link. Names that identify dialogs, landmarks, groups, tables and table headers are retained.
+1. Includes element references `[ref=e2]`. 2. Does not wait for an element matching the locator, and throws when no elements match. 3. Includes snapshots of `<iframe>`s inside the target. 4. Can omit names that repeat printed descendants, such as a heading containing a link. Names that identify dialogs, landmarks, groups, tables and table headers are retained. 5. Shortens link URLs relative to `document.baseURI` when possible, otherwise uses a path starting with `/` for links on the same origin, or a full URL. Query strings and fragments are preserved, so resolving the printed URL against `document.baseURI` gives the original target. 6. Includes `/baseURI` on iframe nodes for resolving links inside each iframe. For the top-level document, the base URI is normally the page URL.
 
 ## blur
 
@@ -705,6 +705,8 @@ def get_by_label(text, exact: nil)
 
 
 Allows locating input elements by the text of the associated `<label>` or `aria-labelledby` element, or by the `aria-label` attribute.
+
+Associated `<label>` elements are also supported for form-associated custom elements.
 
 **Usage**
 

@@ -132,7 +132,7 @@ RSpec.describe 'example' do
 
     it 'should work with BrowserContext#route' do
       example_8bee851cbea1ae0c60fba8361af41cc837666490d20c25552a32f79c4e044721(browser: browser)
-      example_aa8a83c2ddd0d9a327cfce8528c61f52cb5d6ec0f0258e03d73fad5481f15360(browser: browser)
+      example_8960b63fddf2f91a59466fbbb931e127f239ef824e533be16b9870fc3ff6ed17(browser: browser)
     end
 
     it 'should work with BrowserContext#set_geolocation' do
@@ -376,7 +376,7 @@ RSpec.describe 'example' do
     it 'should work with Locator#evaluate' do
       with_page do |page|
         page.content = "<div data-testid='myId'>myId text</div>"
-        result = example_397d9396d0ac4796aa46eec83d1527a664de97335868540229391d545cf6d9d7(page: page)
+        result = example_37311402387183d89608d6190c2be7e0e33e0e4294ac0538027e63e63f1e3ea8(page: page)
         expect(result).to eq('myId text 56')
       end
     end
@@ -433,7 +433,7 @@ RSpec.describe 'example' do
             <div class='component inactive'></div>
           </div>
           HTML
-          example_d4669942897f42b24d218b847e98fc5490f69a52e6c72d278a2781bcba67245f(page: page)
+          example_6ea86a0411f6b1c9522b9a39447caddc64f82bbe0ef776651ffb9536b1b41f78(page: page)
         end
       end
 

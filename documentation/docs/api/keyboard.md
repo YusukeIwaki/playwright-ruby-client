@@ -11,6 +11,10 @@ raw characters and generates proper `keydown`, `keypress`/`input`, and `keyup` e
 For finer control, you can use [Keyboard#down](./keyboard#down), [Keyboard#up](./keyboard#up), and [Keyboard#insert_text](./keyboard#insert_text)
 to manually fire events as if they were generated from a real keyboard.
 
+**NOTE**: Caps Lock state emulation is not supported. Pressing `CapsLock` dispatches keyboard events, but does not make subsequent
+lowercase input uppercase. To type uppercase text, pass uppercase characters to [Locator#press_sequentially](./locator#press_sequentially) or
+[Keyboard#type](./keyboard#type).
+
 An example of holding down `Shift` in order to select and delete some text:
 
 ```ruby

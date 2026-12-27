@@ -337,6 +337,7 @@
 * set_input_files
 * set_viewport_size
 * aria_snapshot
+* ~~aria_snapshot_json~~
 * tap_point
 * text_content
 * title
@@ -400,6 +401,7 @@
 * set_default_timeout
 * set_extra_http_headers
 * set_geolocation
+* ~~set_http_credentials~~
 * set_offline
 * storage_state
 * set_storage_state
@@ -472,6 +474,7 @@
 * all_text_contents
 * and
 * aria_snapshot
+* ~~aria_snapshot_json~~
 * blur
 * bounding_box
 * check

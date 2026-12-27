@@ -261,7 +261,7 @@ Returns the newly created session.
 ## new_page
 
 ```
-def new_page(&block)
+def new_page(background: nil, &block)
 ```
 
 
