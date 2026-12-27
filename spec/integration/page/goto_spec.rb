@@ -43,3 +43,75 @@ RSpec.describe 'page-goto' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-goto.spec.ts
+RSpec.describe 'page-goto', sinatra: true do
+  before do
+    second = "#{server_cross_process_prefix}/redirect2"
+    target = server_empty_page
+    sinatra.get('/redirect1') { redirect second }
+    sinatra.get('/redirect2') { redirect target }
+  end
+
+  # The Sinatra fixture listens on IPv4. Serve the third origin on IPv6.
+  def with_visited_sites
+    begin
+      server = TCPServer.new('::1', server_port)
+    rescue SocketError, Errno::EADDRNOTAVAIL, Errno::EAFNOSUPPORT
+      skip 'IPv6 loopback is unavailable'
+    end
+    third = "http://[::1]:#{server.addr[1]}"
+    # WebKit can open a speculative socket before sending the navigation on another one.
+    clients = []
+    thread = Thread.new do
+      loop do
+        clients << Thread.new(server.accept) do |socket|
+          request = socket.gets
+          next unless request
+          while (line = socket.gets)
+            break if line == "\r\n"
+          end
+          status = request.include?(' /redirect1 ') ? "302 Found\r\nLocation: #{server_cross_process_prefix}/redirect2" : '200 OK'
+          socket.write("HTTP/1.1 #{status}\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        ensure
+          socket.close
+        end
+      end
+    end
+    with_page do |page|
+      [server_prefix, server_cross_process_prefix, third].each { |site| page.goto("#{site}/empty.html").finished }
+      yield page, third
+    end
+  ensure
+    thread&.kill&.join
+    clients&.each { |client| client.kill.join }
+    server&.close
+  end
+
+  it 'NA-098 should work with redirect chain through visited sites' do
+    with_visited_sites do |page, third|
+      expect(page.goto("#{third}/redirect1").status).to eq(200)
+      expect(page.url).to eq(server_empty_page)
+    end
+  end
+
+  it 'NA-099 should fail request of a canceled cross-process navigation' do
+    started = Concurrent::Promises.resolvable_future
+    finish = Concurrent::Promises.resolvable_future
+    sinatra.get('/hang.html') { started.fulfill(true); finish.value!(10); '' }
+    with_page do |page|
+      url = "#{server_cross_process_prefix}/hang.html"
+      page.goto(server_empty_page)
+      navigation = nil
+      request = page.expect_event('requestfailed', timeout: 7000) do
+        navigation = Concurrent::Promises.future { page.goto(url) }
+        started.value!(5)
+        page.goto("#{server_prefix}/title.html")
+      end
+      expect(request.url).to eq(url)
+      expect { navigation.value! }.to raise_error(Playwright::Error)
+    ensure
+      finish.fulfill(true)
+    end
+  end
+end
