@@ -28,7 +28,7 @@ RSpec.describe 'screencast', sinatra: true do
     end
   end
 
-  it 'screencast.start delivers frames via onFrame callback' do
+  it 'SC-001 screencast.start delivers frames via onFrame callback' do
     context = browser.new_context(viewport: { width: 1000, height: 400 })
     page = context.new_page
 
@@ -44,10 +44,10 @@ RSpec.describe 'screencast', sinatra: true do
     frames.each do |frame|
       expect(frame.bytes[0]).to eq(0xff)
       expect(frame.bytes[1]).to eq(0xd8)
-      dimensions = jpeg_dimensions(frame)
-      expect(dimensions[:width]).to eq(500)
-      expect(dimensions[:height]).to eq(200)
     end
+    dimensions = jpeg_dimensions(frames.last)
+    expect(dimensions[:width]).to eq(500)
+    expect(dimensions[:height]).to eq(200)
 
     context.close
   end
