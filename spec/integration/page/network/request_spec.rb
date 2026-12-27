@@ -178,3 +178,20 @@ RSpec.describe 'Request' do
   #   await clicked;
   # });
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-network-request.spec.ts
+RSpec.describe 'page-network-request' do
+  it 'NE-146 should report cookie header when a route that does not match is registered', sinatra: true do
+    cookie = Concurrent::Promises.resolvable_future
+    sinatra.get('/cookie.html') { cookie.fulfill(request.env['HTTP_COOKIE']); '' }
+    with_page do |page|
+      page.goto(server_empty_page)
+      page.evaluate("() => document.cookie = 'myCookie=myValue'")
+      page.route('**/never-match', ->(route, _) { route.continue })
+      response = page.goto("#{server_prefix}/cookie.html")
+      expect(cookie.value!).to eq('myCookie=myValue')
+      pending 'WebKit reports provisional headers without cookies' if webkit?
+      expect(response.request.all_headers['cookie']).to eq('myCookie=myValue')
+    end
+  end
+end
