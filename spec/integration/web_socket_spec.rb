@@ -170,3 +170,16 @@ RSpec.describe 'WebSocket', web_socket: true do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/web-socket.spec.ts
+RSpec.describe 'web-socket' do
+  it 'WS-041 should navigate while an iframe opens WebSockets', sinatra: true, web_socket: true do
+    sinatra.get('/parent') { '<iframe src="/child"></iframe>' }
+    sinatra.get('/child') { %q{<script>setInterval(() => new WebSocket('ws://' + location.host + '/ws'), 5)</script>} }
+    with_page do |page|
+      20.times { page.goto("#{server_prefix}/parent") }
+      expect(page.frames.size).to eq(2)
+      expect(page.evaluate('() => 1 + 1')).to eq(2)
+    end
+  end
+end
