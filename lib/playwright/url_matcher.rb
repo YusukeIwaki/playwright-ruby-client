@@ -5,7 +5,7 @@ module Playwright
     def initialize(url, base_url:)
       @url = url
       @base_url = base_url
-      validate_glob_pattern if @url.is_a?(String)
+      @pattern = compile_glob(joined_url) if @url.is_a?(String)
     end
 
     def as_pattern
@@ -23,7 +23,7 @@ module Playwright
     def match?(target_url)
       case @url
       when String
-        joined_url == target_url || File.fnmatch?(joined_url, target_url)
+        @pattern.match?(target_url)
       when Regexp
         @url.match?(target_url)
       else
@@ -32,21 +32,26 @@ module Playwright
     end
 
     private def joined_url
-      normalized_url = normalize_literal_url(@url)
-      if @base_url && !normalized_url.start_with?('*')
-        normalize_literal_url(URI.join(normalize_literal_url(@base_url), normalized_url).to_s)
-      else
-        normalized_url
-      end
+      return @url if @url.start_with?('*', 'about:', 'data:', 'chrome:', 'edge:', 'file:')
+
+      glob = @url.gsub('\\?', '?')
+      return normalize_literal_url(glob) unless @base_url && !glob.include?('://')
+
+      # Avoid interpreting escaped glob delimiters as URI syntax during resolution.
+      tokens = []
+      relative = glob.gsub(/[{}\\*]/) { |char| tokens << char; "__pw_glob_#{tokens.size - 1}__" }
+      resolved = URI.join(normalize_literal_url(@base_url), percent_encode_literal_characters(relative))
+      resolved.to_s.gsub(/__pw_glob_(\d+)__/) { |token| tokens[Regexp.last_match(1).to_i] || token }
     end
 
     private def normalize_literal_url(url)
-      match = url.match(/\A([a-z][a-z0-9+.-]*):\/\/([^\/?#]*)(.*)\z/i)
+      match = url.match(/\A([a-z][a-z0-9+.*-]*):\/\/([^\/?#]*)(.*)\z/i)
       return percent_encode_literal_characters(url) unless match
 
       scheme = match[1].downcase
       authority = match[2]
-      suffix = percent_encode_literal_characters(match[3])
+      suffix = match[3]
+      suffix = "/#{suffix}" if !suffix.start_with?('/') && (scheme.include?('*') || %w[http https ws wss].include?(scheme))
 
       before, separator, after = authority.rpartition('@')
       if separator.empty?
@@ -81,8 +86,8 @@ module Playwright
 
     private def percent_encode_literal_characters(value)
       value.each_char.map do |char|
-        if char == ' '
-          '%20'
+        if [' ', '"', '<', '>'].include?(char)
+          format('%%%02X', char.ord)
         elsif char.ascii_only?
           char
         else
@@ -155,38 +160,43 @@ module Playwright
       k + ((36 * delta) / (delta + 38))
     end
 
-    private def validate_glob_pattern
+    # Playwright globs treat ? and [] literally. A single star cannot
+    # cross path separators, while a double star can match entire segments.
+    private def compile_glob(glob)
+      pattern = String.new
       in_group = false
-      escaped = false
-
-      @url.each_char do |char|
-        if escaped
-          escaped = false
-          next
-        end
-
-        if char == '\\'
-          escaped = true
-          next
-        end
-
-        case char
+      previous = nil
+      glob.scan(/\\.|\*{2,}\/?|./m) do |token|
+        case token
+        when '*'
+          pattern << '[^/]*'
+        when /\A\*{2,}\//
+          pattern << (previous == '/' ? '(?:.+/)?' : '.*/')
+        when /\A\*{2,}/
+          pattern << '.*'
         when '{'
-          if in_group
-            raise ArgumentError.new("Invalid glob pattern #{@url.inspect}: nested '{' is not supported")
-          end
-          in_group = true
-        when '}'
-          unless in_group
-            raise ArgumentError.new("Invalid glob pattern #{@url.inspect}: unmatched '}'")
-          end
-          in_group = false
-        end
-      end
+          raise ArgumentError, "Invalid glob pattern #{@url.inspect}: nested '{' is not supported" if in_group
 
-      if in_group
-        raise ArgumentError.new("Invalid glob pattern #{@url.inspect}: unmatched '{'")
+          in_group = true
+          pattern << '(?:'
+        when '}'
+          raise ArgumentError, "Invalid glob pattern #{@url.inspect}: unmatched '}'" unless in_group
+
+          in_group = false
+          pattern << ')'
+        when ','
+          pattern << (in_group ? '|' : ',')
+        else
+          char = token[-1]
+          encoded = percent_encode_literal_characters(char)
+          literal = Regexp.escape(char)
+          pattern << (encoded == char ? literal : "(?:#{literal}|#{encoded})")
+        end
+        previous = token
       end
+      raise ArgumentError, "Invalid glob pattern #{@url.inspect}: unmatched '{'" if in_group
+
+      Regexp.new("\\A#{pattern}\\z")
     end
   end
 end

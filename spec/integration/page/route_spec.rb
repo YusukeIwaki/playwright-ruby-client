@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/interception.spec.ts
 
 RSpec.describe 'Page#route', sinatra: true do
   it 'should intercept' do
@@ -120,8 +121,30 @@ RSpec.describe 'Page#route', sinatra: true do
     end
   end
 
-  # https://github.com/microsoft/playwright/blob/v1.62.1/tests/page/interception.spec.ts
-  it 'should work with glob' do
+  it 'RO-153 should work with glob' do
+    matches = ->(glob, url, base = nil) { Playwright::UrlMatcher.new(glob, base_url: base).match?(url) }
+    expect(matches.call('**/*.js', 'https://localhost:8080/foo.js')).to be(true)
+    expect(matches.call('**/*.css', 'https://localhost:8080/foo.js')).to be(false)
+    expect(matches.call('*.js', 'https://localhost:8080/foo.js')).to be(false)
+    expect(matches.call('https://**/*.js', 'https://localhost:8080/foo.js')).to be(true)
+    expect(matches.call('**/{a,b}.js', 'https://localhost:8080/b.js')).to be(true)
+    expect(matches.call('**/{a,b}.js', 'https://localhost:8080/c.js')).to be(false)
+    expect(matches.call('**/*.{png,jpg,jpeg}', 'https://localhost:8080/c.jpeg')).to be(true)
+    expect(matches.call('foo*', 'foo/bar.js')).to be(false)
+    expect(matches.call('**/*.js', 'bar_foo.js')).to be(false)
+    expect(matches.call('**/api/v[0-9]', 'http://example.com/api/v[0-9]')).to be(true)
+    expect(matches.call('**/api/v[0-9]', 'http://example.com/api/v1')).to be(false)
+    expect(matches.call('**/api\?param', 'http://example.com/api?param')).to be(true)
+    expect(matches.call('**/api?param', 'http://example.com/api-param')).to be(false)
+    expect(matches.call('http://playwright.dev', 'http://playwright.dev/')).to be(true)
+    expect(matches.call('http://playwright.dev?a=b', 'http://playwright.dev/?a=b')).to be(true)
+    expect(matches.call('h*://playwright.dev', 'http://playwright.dev/')).to be(true)
+    expect(matches.call('?x=y', 'http://playwright.dev/?x=y', 'http://playwright.dev')).to be(true)
+    expect(matches.call('./bar?x=y', 'http://playwright.dev/foo/bar?x=y', 'http://playwright.dev/foo/')).to be(true)
+    expect(matches.call('**/search?q=café', 'http://example.com/search?q=cafe')).to be(false)
+    expect(matches.call('**hello world', 'data:text/html,hello world')).to be(true)
+    expect(matches.call('**café noir', 'data:text/html,caf%C3%A9 noir')).to be(true)
+
     cases = [
       ['http://example.com/path', 'http://example.com:80/path'],
       ['https://example.com/path', 'https://example.com:443/path'],
@@ -129,6 +152,12 @@ RSpec.describe 'Page#route', sinatra: true do
       ['http://localhost/', 'http://localhost:80/**'],
       ['http://example.com/foo%20bar', 'http://example.com/foo bar'],
       ['http://xn--mnchen-3ya.de/', 'http://münchen.de/'],
+      ['http://example.com/caf%C3%A9-noir', 'http://example.com/café-*'],
+      ['http://example.com/search?q=caf%C3%A9', 'http://example.com/search?q=café'],
+      ['http://example.com/search?q=red%20shoes', '**/search?q=red shoes'],
+      ['http://example.com/%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8/1', '**/книги/*'],
+      ['http://example.com/%F0%9F%98%80/1', '**/😀/*'],
+      ['http://example.com/caf%C3%A9', '**/{café,tea}'],
     ]
 
     with_page do |page|
