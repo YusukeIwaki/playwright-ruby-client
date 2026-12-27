@@ -189,7 +189,19 @@ module Playwright
       if (page = message.page)
         page.emit(Events::Page::Console, message)
       end
+      if worker && @service_workers.include?(worker)
+        scope = service_worker_scope(worker)
+        @pages.each do |candidate|
+          candidate.emit(Events::Page::Console, message) if scope && candidate.url.start_with?(scope)
+        end
+      end
       emit(Events::BrowserContext::Console, message)
+    end
+
+    private def service_worker_scope(worker)
+      URI.join(worker.url, '.').to_s
+    rescue URI::Error
+      nil
     end
 
     private def on_dialog(dialog)

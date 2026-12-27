@@ -227,3 +227,21 @@ RSpec.describe 'connect-over-cdp' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/chromium.spec.ts
+RSpec.describe 'chromium' do
+  it 'CR-048 should emit console messages from service worker with a page listener only', sinatra: true do
+    skip unless chromium?
+
+    with_page do |page|
+      worker = page.context.expect_event('serviceworker') do
+        page.goto("#{server_prefix}/serviceworkers/empty/sw.html")
+      end
+      message = page.expect_console_message do
+        worker.evaluate("() => console.log('hello from service worker')")
+      end
+      expect(message.text).to eq('hello from service worker')
+      expect(message.worker).to eq(worker)
+    end
+  end
+end
