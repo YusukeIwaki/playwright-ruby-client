@@ -96,7 +96,7 @@ jobs:
           bundler-cache: true
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.3'
+          bun-version: latest
       - name: Set up playwright-core via Bun
         run: |
           bun --version
@@ -135,7 +135,7 @@ jobs:
           bundler-cache: true
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.3'
+          bun-version: latest
       - name: Set up playwright-core via Bun
         run: |
           bun --version
