@@ -43,7 +43,7 @@ RSpec.describe 'BrowserContext#storage_state' do
     end
   end
 
-  it 'should set local storage' do
+  it 'ST-002 should set local storage' do
     state = {
       origins: [
         {
@@ -64,6 +64,13 @@ RSpec.describe 'BrowserContext#storage_state' do
       page.goto('https://www.example.com')
       local_storage = page.evaluate('window.localStorage')
       expect(local_storage).to eq({ 'name1' => 'value1' })
+
+      with_context(javaScriptEnabled: false, storageState: context.storage_state) do |disabled|
+        other = disabled.new_page
+        other.route('**/*', ->(route, _) { route.fulfill(body: '<script>localStorage.clear()</script>') })
+        other.goto('https://www.example.com')
+        expect(other.evaluate('window.localStorage')).to eq('name1' => 'value1')
+      end
     end
   end
 
