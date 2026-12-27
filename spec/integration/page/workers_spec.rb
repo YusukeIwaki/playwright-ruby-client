@@ -236,3 +236,19 @@ RSpec.describe 'workers' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-022 should support offline', sinatra: true do
+    skip 'Offline dedicated workers are only supported in Chromium' unless chromium?
+    with_page do |page|
+      worker = page.expect_worker { page.goto("#{server_prefix}/worker/worker.html") }
+      page.context.set_offline(true)
+      Timeout.timeout(5) { sleep 0.05 while worker.evaluate('navigator.onLine') }
+      expect(worker.evaluate("() => fetch('/one-style.css').catch(() => 'error')")).to eq('error')
+      page.context.set_offline(false)
+      Timeout.timeout(5) { sleep 0.05 until worker.evaluate('navigator.onLine') }
+      expect(worker.evaluate("() => fetch('/one-style.css').then(r => r.status, () => 'error')")).to eq(200)
+    end
+  end
+end
