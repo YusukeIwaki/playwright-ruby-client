@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-evaluate.spec.ts
 
 RSpec.describe 'Page#evaluate' do
   it 'should transfer arrays' do
@@ -62,9 +63,11 @@ RSpec.describe 'Page#evaluate' do
     end
   end
 
-  it 'should return undefined for non-serializable objects' do
+  it 'EV-047 should return undefined for non-serializable objects' do
     with_page do |page|
       expect(page.evaluate('() => function() {}')).to be_nil
+      expect(page.evaluate('() => [function() {}, 1]')).to eq([nil, 1])
+      expect(page.evaluate('() => ({ f: function() {}, n: 1 })')).to eq('f' => nil, 'n' => 1)
     end
   end
 
@@ -191,6 +194,32 @@ RSpec.describe 'Page#evaluate' do
       result = page.evaluate("() => ({ toJSON: () => 'string', data: 'data' })")
       expect(result['data']).to eq('data')
       expect(result['toJSON']).to eq({})
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-evaluate.spec.ts
+RSpec.describe 'page-evaluate' do
+  it 'EV-138 should pass a deeply nested argument' do
+    argument = 100.times.reduce(0) { |value, _| { children: [value] } }
+    with_page do |page|
+      expect(page.evaluate('value => JSON.stringify(value)', arg: argument)).to eq(JSON.dump(argument))
+    end
+  end
+
+  it 'EV-049 should throw for too deep reference chain 2' do
+    skip 'Chromium-only limitation' unless chromium?
+    with_page do |page|
+      expect {
+        page.evaluate(<<~JS, arg: 400)
+          depth => {
+            let node = {};
+            for (let i = 0; i < depth; i++)
+              node = { child: node };
+            return node;
+          }
+        JS
+      }.to raise_error(/Cannot serialize result: object reference chain is too long/)
     end
   end
 end

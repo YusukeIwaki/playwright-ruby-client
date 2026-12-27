@@ -190,14 +190,22 @@ RSpec.describe 'BrowserContext#storage_state' do
     end
   end
 
-  it 'should support IndexedDB', sinatra: true do
+  it 'ST-016 should support IndexedDB', sinatra: true do
     storage_state = nil
     with_page do |page|
       page.goto("#{server_prefix}/to-do-notifications/index.html")
+      expect(page.locator('#notifications')).to match_aria_snapshot(<<~YAML)
+        - list:
+          - listitem: Database initialised.
+      YAML
       page.get_by_label('Task title').fill('Pet the cat')
       page.get_by_label('Hours').fill('1')
       page.get_by_label('Mins').fill('1')
-      page.get_by_text('Add Task').click()
+      page.get_by_text('Add Task').click
+      expect(page.locator('#notifications')).to match_aria_snapshot(<<~YAML)
+        - list:
+          - listitem: "Transaction completed: database modification finished."
+      YAML
 
       storage_state = page.context.storage_state(indexedDB: true)
       expect(storage_state['origins']).to eq([
@@ -214,15 +222,17 @@ RSpec.describe 'BrowserContext#storage_state' do
                 'keyPath' => 'taskTitle',
                 'records' => [
                   {
-                    'value' => {
-                      'day' => '01',
-                      'hours' => '1',
-                      'minutes' => '1',
-                      'month' => 'January',
-                      'notified' => 'no',
-                      'taskTitle' => 'Pet the cat',
-                      'year' => '2025',
-                    },
+                    'valueEncoded' => [
+                      'o',
+                      'taskTitle', 'Pet the cat',
+                      'hours', '1',
+                      'minutes', '1',
+                      'day', '01',
+                      'month', 'January',
+                      'year', '2025',
+                      'notified', 'no',
+                      'binaryTitle', { 'ab' => { 'b' => 'UGV0IHRoZSBjYXQ=' } },
+                    ],
                   },
                 ],
                 'indexes' => [
@@ -278,7 +288,7 @@ RSpec.describe 'BrowserContext#storage_state' do
       expect(recreated_page.locator('#task-list')).to match_aria_snapshot(<<~YAML)
         - list:
           - listitem:
-            - text: /Pet the cat/
+            - text: /Pet the cat \\[Pet the cat\\]/
       YAML
 
       expect(context.storage_state).to eq('cookies' => [], 'origins' => [])
@@ -496,6 +506,51 @@ RSpec.describe 'IndexedDB connection cleanup', sinatra: true do
       JS
       context.set_storage_state(state)
       expect(context.storage_state(indexedDB: true)).to eq(state)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-storage-state.spec.ts
+RSpec.describe 'browsercontext-storage-state' do
+  it 'ST-033 should read IndexedDB values in the encoding of older versions', sinatra: true do
+    encoded = {
+      id: 1, o: [
+        { k: 'list', v: { id: 3, a: [1, { d: '2020-01-01T00:00:00.000Z' }] } },
+        { k: 'self', v: { ref: 1 } },
+        { k: 'map', v: { id: 5, m: [{ k: 'mk', v: { ref: 3 } }] } },
+        { k: 'set', v: { id: 6, s: ['item'] } },
+        { k: 'sameSet', v: { ref: 6 } },
+      ],
+    }
+    store = { name: 'store', autoIncrement: false, indexes: [], records: [{ key: 'key', valueEncoded: encoded }] }
+    db = { name: 'db', version: 1, stores: [store] }
+    state = { cookies: [], origins: [{ origin: server_prefix, localStorage: [], indexedDB: [db] }] }
+    with_page(storageState: state) do |page|
+      page.goto(server_empty_page)
+      result = page.evaluate(<<~JS)
+        async () => {
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('db', 1);
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => resolve(request.result);
+          });
+          const request = db.transaction('store', 'readonly').objectStore('store').get('key');
+          const value = await new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          db.close();
+          return {
+            list: [value.list[0], value.list[1].toISOString()],
+            self: value.self === value,
+            map: value.map.get('mk') === value.list,
+            set: [...value.set],
+            sameSet: value.sameSet === value.set,
+          };
+        }
+      JS
+      expect(result).to eq('list' => [1, '2020-01-01T00:00:00.000Z'], 'self' => true,
+                           'map' => true, 'set' => ['item'], 'sameSet' => true)
     end
   end
 end
