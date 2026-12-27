@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/connect-over-cdp.spec.ts
 require 'net/http'
 
 RSpec.describe 'chromium' do
@@ -51,12 +52,22 @@ RSpec.describe 'chromium' do
     end
     let(:browser_type) { @playwright_chromium }
 
-    it 'should connect to an existing cdp session' do
-      browser_server = browser_type.launch(args: ["--remote-debugging-port=9339"])
-      cdp_browser = browser_type.connect_over_cdp("http://localhost:9339/")
-      expect(cdp_browser.contexts.size).to eq(1)
-      cdp_browser.close
-      browser_server.close
+    it 'CD-001 should connect to an existing cdp session' do
+      Dir.mktmpdir do |dir|
+        browser_type.launch_persistent_context(dir, args: ['--remote-debugging-port=0']) do
+          file = File.join(dir, 'DevToolsActivePort')
+          Timeout.timeout(10) do
+            sleep 0.05 until File.exist?(file) && File.read(file).match?(%r{^\d+\n/devtools/browser/.+})
+          end
+          port = File.read(file).lines.first.to_i
+          browser_type.connect_over_cdp("http://127.0.0.1:#{port}/") do |connected|
+            expect(connected.contexts.size).to eq(1)
+          end
+          browser_type.connect_over_cdp("remote-debugging://chromium?#{URI.encode_www_form(userDataDir: dir)}") do |connected|
+            expect(connected.contexts.size).to eq(1)
+          end
+        end
+      end
     end
 
     # https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/chromium/connect-over-cdp.spec.ts
