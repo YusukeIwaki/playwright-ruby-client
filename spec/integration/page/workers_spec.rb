@@ -252,3 +252,40 @@ RSpec.describe 'workers' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-032 should run a shared worker after redirected dedicated workers', sinatra: true do
+    scripts = {
+      'classic' => "importScripts('helper.js'); postMessage(self.value);",
+      'module' => "import { value } from './helper.js'; postMessage(value);",
+      'shared' => "importScripts('helper.js'); onconnect = event => event.ports[0].postMessage(self.value);",
+    }
+    scripts.each do |name, script|
+      sinatra.get("/#{name}/worker.js") { redirect "/#{name}/v2/worker.js" }
+      sinatra.get("/#{name}/v2/helper.js") do
+        content_type 'text/javascript'
+        name == 'module' ? "export const value = 'v2';" : "self.value = 'v2';"
+      end
+      sinatra.get("/#{name}/v2/worker.js") do
+        content_type 'text/javascript'
+        script
+      end
+    end
+    with_page do |page|
+      page.goto(server_empty_page)
+      scripts.each_key do |name|
+        value = page.evaluate(<<~JS, arg: name)
+          name => new Promise((resolve, reject) => {
+            const url = '/' + name + '/worker.js';
+            const worker = name === 'shared' ? new SharedWorker(url) : new Worker(url, { type: name === 'module' ? 'module' : 'classic' });
+            worker.onerror = event => reject(new Error(event.message));
+            const port = worker instanceof SharedWorker ? worker.port : worker;
+            port.onmessage = event => resolve(event.data);
+          })
+        JS
+        expect(value).to eq('v2')
+      end
+    end
+  end
+end
