@@ -197,3 +197,27 @@ RSpec.describe 'Page#workers' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-003 should reject in-flight evaluate and emit close when page closes', sinatra: true do
+    with_context do |context|
+      page = context.new_page
+      page.goto(server_empty_page)
+      worker = page.expect_worker do
+        page.evaluate("() => new Worker(URL.createObjectURL(new Blob(['1'], { type: 'application/javascript' })))")
+      end
+      closed = Concurrent::Promises.resolvable_future
+      worker.once('close', ->(value) { closed.fulfill(value) })
+      evaluation = nil
+      worker.expect_event('console') do
+        evaluation = Concurrent::Promises.future do
+          worker.evaluate("() => { console.log('started'); return new Promise(() => {}); }")
+        end
+      end
+      page.close
+      expect { evaluation.value! }.to raise_error(/Target page, context or browser has been closed|Execution context was destroyed/)
+      expect(closed.value!).to eq(worker)
+    end
+  end
+end
