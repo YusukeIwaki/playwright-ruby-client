@@ -125,3 +125,29 @@ RSpec.describe 'page-click' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-click.spec.ts
+RSpec.describe 'page-click' do
+  it 'CL-030 should click a rotated button', sinatra: true do
+    with_page do |page|
+      page.goto("#{server_prefix}/input/rotatedButton.html")
+      page.click('button')
+      expect(page.evaluate('result')).to eq('Clicked')
+      page.set_content(<<~HTML)
+        <button onclick="window['clicked'] = event.isTrusted">Click target</button>
+        <style>
+          button {
+            position: fixed;
+            left: -280px;
+            top: 80px;
+            width: 360px;
+            height: 80px;
+            transform: rotate(45deg);
+          }
+        </style>
+      HTML
+      page.locator('button').click
+      expect(page.evaluate('window.clicked')).to be(true)
+    end
+  end
+end
