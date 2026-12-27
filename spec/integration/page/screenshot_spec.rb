@@ -452,3 +452,28 @@ RSpec.describe 'page-screenshot' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-screenshot.spec.ts
+RSpec.describe 'page-screenshot' do
+  it 'SS-098 should preserve scroll animation progress during screenshots' do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <style>
+          @keyframes reveal { from { opacity: 0 } to { opacity: 1 } }
+          body { timeline-scope: --progress; }
+          #scroller { width: 100px; overflow-x: auto; scroll-timeline: --progress x; }
+          #content { width: 200px; height: 20px; }
+          #indicator { width: 40px; height: 40px; background: red;
+            animation: reveal linear both; animation-timeline: --progress; }
+        </style>
+        <div id="scroller"><div id="content"></div></div>
+        <div id="indicator"></div>
+      HTML
+      page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+      expected = page.screenshot(animations: 'allow')
+      actual = page.screenshot(animations: 'disabled')
+      expect(ChunkyPNG::Image.from_blob(actual)).to eq(ChunkyPNG::Image.from_blob(expected))
+      expect(page.screenshot(animations: 'allow')).to eq(expected)
+    end
+  end
+end
