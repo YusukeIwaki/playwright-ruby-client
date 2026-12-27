@@ -166,26 +166,25 @@ RSpec.describe 'tracing' do
     end
   end
 
-  it 'should collect two trace', sinatra: true, tracing: true do
-    Dir.mktmpdir do |trace_dir|
+  it 'TR-012 should collect two traces', sinatra: true, tracing: true do
+    Dir.mktmpdir do |dir|
       with_context do |context|
         page = context.new_page
-
-        context.tracing.start(name: 'test1', screenshots: true, snapshots: true)
+        context.tracing.start(screenshots: true, snapshots: true)
         page.goto(server_empty_page)
         page.content = '<button>Click</button>'
         page.click('"Click"')
-        Dir.mktmpdir do |dir|
-          trace = File.join(dir, 'trace1.zip')
-          context.tracing.stop(path: trace)
-        end
+        context.tracing.stop(path: File.join(dir, 'trace1.zip'))
 
-        context.tracing.start(name: 'test2', screenshots: true, snapshots: true)
+        context.tracing.start(screenshots: true, snapshots: true)
         page.dblclick('"Click"')
         page.close
-        Dir.mktmpdir do |dir|
-          trace = File.join(dir, 'trace2.zip')
-          context.tracing.stop(path: trace)
+        context.tracing.stop(path: File.join(dir, 'trace2.zip'))
+
+        [%w[goto setContent click], %w[dblclick close]].each_with_index do |methods, index|
+          events, = read_trace(File.join(dir, "trace#{index + 1}.zip"))
+          expect(events.first['type']).to eq('context-options')
+          expect(events.select { |e| e['type'] == 'before' }.map { |e| e['method'] }).to eq(methods)
         end
       end
     end
