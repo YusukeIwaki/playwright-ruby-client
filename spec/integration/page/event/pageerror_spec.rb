@@ -145,3 +145,36 @@ RSpec.describe 'pageerror' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-event-pageerror.spec.ts
+RSpec.describe 'page-event-pageerror' do
+  it 'ER-022 should not fire for a caught fetch rejected by a pending navigation', sinatra: true do
+    waiting, replacing, release_fetch, release_page = Array.new(4) { Concurrent::Promises.resolvable_future }
+    sinatra.get('/wait') { waiting.fulfill(true); release_fetch.value!(10); '' }
+    sinatra.get('/replacement') { replacing.fulfill(true); release_page.value!(10); 'replacement' }
+    with_page do |page|
+      page.goto(server_empty_page)
+      errors = []
+      page.on('pageerror', ->(error) { errors << error.message })
+      navigation = nil
+      page.expect_console_message(predicate: ->(msg) { msg.text == 'fetch done' }, timeout: 8000) do
+        page.evaluate(<<~JS)
+          () => {
+            void fetch('/wait').catch(() => {}).then(() => fetch('/empty.html')).catch(() => {}).then(() => console.log('fetch done'));
+          }
+        JS
+        navigation = Concurrent::Promises.future { page.goto("#{server_prefix}/replacement") }
+        replacing.value!(5)
+        waiting.value!(5)
+        release_fetch.fulfill(true)
+      end
+      release_page.fulfill(true)
+      navigation.value!
+      error = page.expect_event('pageerror') do
+        page.evaluate("() => setTimeout(() => { throw new Error('genuine error'); }, 0)")
+      end
+      expect(error.message).to eq('genuine error')
+      expect(errors).to eq(['genuine error'])
+    end
+  end
+end
