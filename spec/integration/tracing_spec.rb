@@ -136,6 +136,9 @@ RSpec.describe 'tracing' do
         events, = read_trace(trace)
         expect(events.first['type']).to eq('context-options')
         expect(events.map { |event| event['type'] }).to include('frame-snapshot', 'screencast-frame')
+        actions = events.select { |e| e['type'] == 'before' }.map { |e| e['method'] }
+        expect(actions).to eq(%w[goto setContent click mouseMove mouseClick keyboardInsertText
+                                 goto setInputFiles querySelector setInputFiles waitForTimeout close])
         resources = events.select { |e| e['type'] == 'resource-snapshot' }.map { |e| e['snapshot'] }
         style = resources.find { |r| r['request']['url'].end_with?('style.css') }
         expect(style.dig('response', 'content', '_file')).to be_truthy
