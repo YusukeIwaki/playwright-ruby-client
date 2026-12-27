@@ -17,8 +17,10 @@ RSpec.describe 'Page#expect_response' do
     end
   end
 
-  it 'should respect timeout' do
+  # https://github.com/microsoft/playwright/blob/release-1.65/tests/page/page-wait-for-response.spec.ts#L33
+  it 'WA-130 should respect timeout' do
     with_page do |page|
+      expect { page.expect_response(/foo.css/i, timeout: 1) }.to raise_error(Playwright::TimeoutError)
       expect { page.expect_response(->(resp) { false }, timeout: 1) }.to raise_error(Playwright::TimeoutError)
     end
   end

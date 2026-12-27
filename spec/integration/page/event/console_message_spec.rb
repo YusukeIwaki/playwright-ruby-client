@@ -106,9 +106,11 @@ RSpec.describe 'console message' do
     end
   end
 
-  it 'should have location for console API calls', sinatra: true do
+  # https://github.com/microsoft/playwright/blob/release-1.65/tests/page/page-event-console.spec.ts#L157
+  it 'CM-009 should have location for console API calls', sinatra: true do
     with_page do |page|
-      message = page.expect_event('console') do
+      page.goto(server_empty_page)
+      message = page.expect_console_message(predicate: ->(msg) { msg.text.start_with?('here:') }) do
         page.goto("#{server_prefix}/consolelog.html")
       end
 
