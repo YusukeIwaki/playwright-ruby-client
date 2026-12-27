@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/selectors-get-by.spec.ts
 
 RSpec.describe 'Page#getBy...' do
   it 'getByTestId should work' do
@@ -76,13 +77,33 @@ RSpec.describe 'Page#getBy...' do
     end
   end
 
-  it 'getByLabel should work' do
+  it 'SE-077 getByLabel should work' do
     with_page do |page|
       page.content = "<div><label for=target>Name</label><input id=target type=text></div>"
       expect(page.get_by_text('Name').evaluate('el => el.nodeName')).to eq('LABEL')
       expect(page.get_by_label('Name').evaluate('el => el.nodeName')).to eq('INPUT')
       expect(page.main_frame.get_by_label('Name').evaluate('el => el.nodeName')).to eq('INPUT')
       expect(page.locator('div').get_by_label('Name').evaluate('el => el.nodeName')).to eq('INPUT')
+
+      page.set_content(<<~HTML)
+        <label for="city">City</label><my-field id="city" role="combobox">Pick one</my-field>
+        <label>Street <my-field id="street" role="combobox">Pick one</my-field></label>
+      HTML
+      page.evaluate(<<~JS)
+        () => customElements.define('my-field', class extends HTMLElement {
+          static formAssociated = true;
+          constructor() {
+            super();
+            this.attachInternals();
+          }
+        })
+      JS
+      expect(page.evaluate("() => [...document.querySelectorAll('label')].map(label => label.control?.id)")).to eq(%w[city street])
+      %w[City Street].each do |name|
+        ids = 'elements => elements.map(e => e.id)'
+        expect(page.get_by_label(name).evaluate_all(ids)).to eq([name.downcase])
+        expect(page.get_by_role('combobox', name: name, exact: true).evaluate_all(ids)).to eq([name.downcase])
+      end
     end
   end
 
