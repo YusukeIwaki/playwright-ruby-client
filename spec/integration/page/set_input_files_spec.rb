@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-filechooser.spec.ts
 require 'tmpdir'
 
 RSpec.describe 'Page#set_input_files' do
@@ -211,20 +212,25 @@ RSpec.describe 'Page#set_input_files' do
     end
   end
 
-  it 'should work when file input is not attached to DOM' do
-    js = <<~JAVASCRIPT
-    () => {
-      const el = document.createElement('input');
-      el.type = 'file';
-      el.click();
-    }
-    JAVASCRIPT
-
+  it 'FC-008 should work when file input is not attached to DOM' do
     with_page do |page|
-      chooser = page.expect_file_chooser do
-        page.evaluate(js)
-      end
-      expect(chooser).to be_a(Playwright::FileChooser)
+      page.set_content('<button>Open</button>')
+      page.evaluate(<<~JS)
+        () => {
+          document.querySelector('button').onclick = () => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            window.events = [];
+            for (const type of ['cancel', 'input', 'change'])
+              input.addEventListener(type, () => window.events.push(type + ' ' + input.files.length));
+            input.click();
+          };
+        }
+      JS
+      chooser = page.expect_file_chooser { page.click('button') }
+      chooser.set_files(File.expand_path('../../assets/file-to-upload.txt', __dir__))
+      expect(page.evaluate('window.events')).to eq(['input 1', 'change 1'])
+      expect(chooser.element.evaluate('input => input.files[0].text()')).to eq('contents of the file')
     end
   end
 

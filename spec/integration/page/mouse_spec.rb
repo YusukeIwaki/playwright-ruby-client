@@ -216,3 +216,28 @@ RSpec.describe 'mouse' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/emulation-focus.spec.ts
+RSpec.describe 'emulation-focus' do
+  it 'EM-028 should keep mouse drag when interacting with another page/context' do
+    with_page do |first|
+      with_page do |other|
+        [first, other].each do |page|
+          page.set_content(<<~HTML)
+            <body style="margin: 0">
+              <input type="range" style="margin: 0; width: 200px; height: 20px" onchange="window.changed = true">
+            </body>
+          HTML
+        end
+        first.mouse.move(100, 10)
+        first.mouse.down
+        first.mouse.move(150, 10)
+        other.mouse.move(50, 50)
+        first.mouse.move(180, 10)
+        first.mouse.up
+        expect(first.evaluate('() => !!window.changed')).to be(true)
+        expect(first.locator('input').input_value.to_i).to be > 80
+      end
+    end
+  end
+end
