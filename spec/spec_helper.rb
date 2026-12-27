@@ -305,7 +305,7 @@ RSpec.configure do |config|
         key: key_path,
         cert: cert_path,
         ca: ca_path,
-        verify_mode: 'force_peer',
+        verify_mode: example.metadata[:tls] == :server_only ? 'none' : 'force_peer',
       )
       bind = uri.to_s
     else

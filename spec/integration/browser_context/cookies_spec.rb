@@ -34,3 +34,96 @@ RSpec.describe 'browsercontext-add-cookies' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-cookies.spec.ts
+RSpec.describe 'browsercontext-cookies' do
+  { 'CO-006' => 'Strict', 'CO-007' => 'Lax' }.each do |id, policy|
+    it %Q{#{id} should properly report "#{policy}" sameSite cookie}, sinatra: true do
+      sinatra.get('/empty.html') { headers 'Set-Cookie' => "name=value;SameSite=#{policy}"; '' }
+      with_page do |page|
+        page.goto(server_empty_page)
+        expect(page.context.cookies.map { |c| c['sameSite'] }).to eq([policy])
+      end
+    end
+  end
+
+  it 'CO-009 should get cookies from multiple urls' do
+    with_context do |context|
+      context.add_cookies([
+        { url: 'https://foo.com', name: 'doggo', value: 'woofs', sameSite: 'None' },
+        { url: 'https://bar.com', name: 'catto', value: 'purrs', sameSite: 'Lax' },
+        { url: 'https://baz.com', name: 'birdo', value: 'tweets', sameSite: 'Lax' },
+      ])
+      cookies = context.cookies(urls: %w[https://foo.com https://baz.com])
+      expect(cookies.map { |c| c.values_at('name', 'value', 'sameSite', 'secure') }).to match_array([
+        ['birdo', 'tweets', 'Lax', true], ['doggo', 'woofs', 'None', true],
+      ])
+    end
+  end
+
+  it 'CO-010 should work with subdomain cookie' do
+    with_context do |context|
+      context.add_cookies([{ domain: '.foo.com', path: '/', name: 'doggo', value: 'woofs', sameSite: 'Lax', secure: true }])
+      %w[https://foo.com https://sub.foo.com].each do |url|
+        expect(context.cookies(urls: url)).to eq([{
+          'name' => 'doggo', 'value' => 'woofs', 'domain' => '.foo.com', 'path' => '/',
+          'expires' => -1, 'httpOnly' => false, 'secure' => true, 'sameSite' => 'Lax',
+        }])
+      end
+    end
+  end
+
+  it 'CO-013 should return secure cookies based on HTTP(S) protocol' do
+    with_context do |context|
+      context.add_cookies([
+        { url: 'https://foo.com', name: 'doggo', value: 'woofs', sameSite: 'Lax', secure: true },
+        { url: 'http://foo.com', name: 'catto', value: 'purrs', sameSite: 'Lax', secure: false },
+      ])
+      both = context.cookies(urls: 'https://foo.com')
+      expect(both.map { |c| c.values_at('name', 'sameSite', 'secure') }).to match_array([['doggo', 'Lax', true], ['catto', 'Lax', false]])
+      expect(context.cookies(urls: 'http://foo.com/')).to eq(both.reject { |c| c['secure'] })
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-add-cookies.spec.ts
+RSpec.describe 'browsercontext-add-cookies' do
+  it 'CO-022 should set cookies with SameSite attribute and no secure attribute' do
+    with_context do |context|
+      context.add_cookies([nil, 'None', 'Lax', 'Strict'].map do |policy|
+        { domain: 'foo.com', path: '/', name: "same-site-#{(policy || 'unset').downcase}", value: '1', sameSite: policy }.compact
+      end)
+      lax_default = chromium? || (webkit? && RUBY_PLATFORM.include?('linux'))
+      expected = { 'same-site-unset' => lax_default ? 'Lax' : 'None', 'same-site-lax' => 'Lax', 'same-site-strict' => 'Strict' }
+      expected['same-site-none'] = 'None' unless lax_default
+      cookies = context.cookies(urls: ['https://foo.com'])
+      expect(cookies.map { |c| c.values_at('name', 'sameSite') }.to_h).to eq(expected)
+      expect(cookies).to all(include('secure' => false))
+    end
+  end
+
+  it 'CO-033 should set a cookie with a path', sinatra: true do
+    with_page do |page|
+      page.goto("#{server_prefix}/grid.html")
+      page.context.add_cookies([{ domain: 'localhost', path: '/grid.html', name: 'gridcookie', value: 'GRID', sameSite: 'Lax' }])
+      expect(page.context.cookies.first).to include('sameSite' => 'Lax', 'path' => '/grid.html')
+      expect(page.evaluate('document.cookie')).to eq('gridcookie=GRID')
+      page.goto(server_empty_page)
+      expect(page.evaluate('document.cookie')).to eq('')
+      page.goto("#{server_prefix}/grid.html")
+      expect(page.evaluate('document.cookie')).to eq('gridcookie=GRID')
+    end
+  end
+
+  it 'CO-038 should set a cookie on a different domain', sinatra: true do
+    with_page do |page|
+      page.goto(server_empty_page)
+      page.context.add_cookies([{ url: 'https://www.example.com', name: 'example-cookie', value: 'best', sameSite: 'Lax' }])
+      expect(page.evaluate('document.cookie')).to eq('')
+      expect(page.context.cookies(urls: 'https://www.example.com')).to eq([{
+        'name' => 'example-cookie', 'value' => 'best', 'domain' => 'www.example.com',
+        'path' => '/', 'expires' => -1, 'httpOnly' => false, 'secure' => true, 'sameSite' => 'Lax',
+      }])
+    end
+  end
+end
