@@ -543,3 +543,17 @@ RSpec.describe 'fetch', sinatra: true do
   end
 
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-fetch.spec.ts
+RSpec.describe 'browsercontext-fetch', sinatra: true do
+  it 'FE-119 should work with setHTTPCredentials' do
+    sinatra.use Rack::Auth::Basic do |username, password|
+      username == 'user' && password == 'pass'
+    end
+    with_context do |context|
+      expect(context.request.get(server_empty_page).status).to eq(401)
+      context.set_http_credentials({ username: 'user', password: 'pass' })
+      expect(context.request.get(server_empty_page).status).to eq(200)
+    end
+  end
+end

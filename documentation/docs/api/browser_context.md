@@ -422,6 +422,18 @@ browser_context.geolocation = { latitude: 59.95, longitude: 30.31667 }
 **NOTE**: Consider using [BrowserContext#grant_permissions](./browser_context#grant_permissions) to grant permissions for the browser context pages to read
 its geolocation.
 
+## set_http_credentials
+
+```
+def set_http_credentials(httpCredentials)
+```
+alias: `http_credentials=`
+
+
+Sets the credentials for HTTP authentication for this browser context.
+
+**NOTE**: Browsers may cache credentials per origin after a successful authentication, so changing credentials for an origin that has already been authenticated may have no effect.
+
 ## set_offline
 
 ```

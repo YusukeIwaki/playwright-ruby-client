@@ -286,6 +286,12 @@ module Playwright
       end
     end
 
+    def set_http_credentials(httpCredentials)
+      params = { httpCredentials: prepare_http_credentials(httpCredentials) }.compact
+      @channel.send_message_to_server('setHTTPCredentials', params)
+      nil
+    end
+
     def cookies(urls: nil)
       target_urls =
         if urls.nil?

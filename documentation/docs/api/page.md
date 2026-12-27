@@ -1586,6 +1586,17 @@ def aria_snapshot(boxes: nil, depth: nil, mode: nil, timeout: nil)
 
 Captures the aria snapshot of the page. Read more about [aria snapshots](https://playwright.dev/python/docs/aria-snapshots).
 
+## aria_snapshot_json
+
+```
+def aria_snapshot_json(boxes: nil, depth: nil, mode: nil, timeout: nil)
+```
+
+
+Captures the aria snapshot of the page as a free form JSON object.
+Returns the same tree as [Page#aria_snapshot](./page#aria_snapshot), serialized as a JSON value instead of YAML markup.
+See [Locator#aria_snapshot_json](./locator#aria_snapshot_json) for the details of the format.
+
 ## tap_point
 
 ```

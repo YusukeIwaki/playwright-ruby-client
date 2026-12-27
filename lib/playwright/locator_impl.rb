@@ -461,6 +461,14 @@ module Playwright
     end
 
     def aria_snapshot(boxes: nil, depth: nil, mode: nil, timeout: nil)
+      capture_aria_snapshot('ariaSnapshot', boxes: boxes, depth: depth, mode: mode, timeout: timeout)
+    end
+
+    def aria_snapshot_json(boxes: nil, depth: nil, mode: nil, timeout: nil)
+      capture_aria_snapshot('ariaSnapshotJSON', boxes: boxes, depth: depth, mode: mode, timeout: timeout)
+    end
+
+    private def capture_aria_snapshot(method, boxes: nil, depth: nil, mode: nil, timeout: nil)
       params = {
         selector: selector_for_query,
         timeout: _timeout(timeout),
@@ -468,7 +476,7 @@ module Playwright
       params[:boxes] = boxes unless boxes.nil?
       params[:depth] = depth if depth
       params[:mode] = mode if mode
-      result = @frame.channel.send_message_to_server_result('ariaSnapshot', params.compact)
+      result = @frame.channel.send_message_to_server_result(method, params.compact)
       result['snapshot']
     end
 

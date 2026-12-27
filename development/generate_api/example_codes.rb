@@ -964,6 +964,11 @@ module ExampleCodes
     page.get_by_role("link").aria_snapshot
   end
 
+  # Locator#aria_snapshot_json
+  def example_63885c95cb44fa977ac2f57d8ea7157a5ea31af6c2ead890058e642b4ba91ac5(page:)
+    page.get_by_role("list").aria_snapshot_json
+  end
+
   # Locator#bounding_box
   def example_09bf5cd40405b9e5cd84333743b6ef919d0714bb4da78c86404789d26ff196ae(page:)
     element = page.get_by_role("button")

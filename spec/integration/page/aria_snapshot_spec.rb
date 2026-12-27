@@ -949,3 +949,19 @@ RSpec.describe 'ariaSnapshot' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-aria-snapshot-json.spec.ts
+RSpec.describe 'page-aria-snapshot-json' do
+  it 'AR-096 should snapshot roles, names and text', sinatra: true do
+    sinatra.get('/snapshot.svg') do
+      content_type 'image/svg+xml'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><text x="10" y="30">hello</text></svg>'
+    end
+    with_page do |page|
+      page.goto("#{server_prefix}/snapshot.svg")
+      expect(page.evaluate('document.body')).to be_nil
+      expect(page.aria_snapshot_json(timeout: 2000)).to eq([{ 'role' => 'img', 'text' => 'hello' }])
+      expect(page.aria_snapshot(mode: 'ai', timeout: 2000)).to eq(page.locator(':root').aria_snapshot(mode: 'ai'))
+    end
+  end
+end
