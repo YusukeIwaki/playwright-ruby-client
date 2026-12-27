@@ -162,3 +162,23 @@ RSpec.describe 'popup' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-event-popup.spec.ts
+RSpec.describe 'page-event-popup' do
+  it 'PO-030 should finish loading after opening a popup while a cross-site iframe is loading', sinatra: true do
+    skip 'Headless shell lacks site isolation' if chromium? && !remote?
+
+    finish = Concurrent::Promises.resolvable_future
+    frame = "#{server_cross_process_prefix}/frame.html"
+    target = server_empty_page
+    sinatra.get('/frame.html') { finish.value!(10); '<body>frame</body>' }
+    sinatra.get('/opener.html') { %Q{<iframe src="#{frame}"></iframe><script>window.open('#{target}')</script>} }
+    with_page do |page|
+      popup = page.expect_popup { page.goto("#{server_prefix}/opener.html", waitUntil: 'commit') }
+      finish.fulfill(true)
+      popup.wait_for_load_state(state: 'load')
+      page.wait_for_load_state(state: 'load')
+      expect(page.evaluate('document.readyState')).to eq('complete')
+    end
+  end
+end
