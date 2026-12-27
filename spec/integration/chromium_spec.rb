@@ -169,3 +169,42 @@ RSpec.describe 'chromium' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/connect-over-cdp.spec.ts
+RSpec.describe 'connect-over-cdp' do
+  before { skip unless chromium? && !remote? }
+
+  it 'CD-055 should work with registered selector engines' do
+    browser_type.launch(args: ['--remote-debugging-port=9339']) do |server|
+      existing = server.new_page
+      existing.set_content('<div>existing</div>')
+      existing.evaluate("() => console.log(document.querySelector('div'))")
+      playwright.selectors.register('cdpTag', script: <<~JS)
+        ({
+          query: (root, selector) => root.querySelector(selector),
+          queryAll: (root, selector) => Array.from(root.querySelectorAll(selector)),
+        })
+      JS
+      browser_type.connect_over_cdp('http://127.0.0.1:9339/') do |connected|
+        context = connected.contexts.first
+        expect(context.pages.first.locator('cdpTag=div').text_content).to eq('existing')
+        page = context.new_page
+        page.set_content('<div>hello</div>')
+        expect(page.locator('cdpTag=div').text_content).to eq('hello')
+      end
+    end
+  end
+
+  it 'CD-056 should respect the test id attribute in strict mode errors' do
+    browser_type.launch(args: ['--remote-debugging-port=9339']) do
+      playwright.selectors.set_test_id_attribute('data-foo')
+      browser_type.connect_over_cdp('http://127.0.0.1:9339/') do |connected|
+        page = connected.contexts.first.new_page
+        page.set_content('<button data-foo="a">x</button><button data-foo="b">x</button>')
+        expect { page.locator('button').click }.to raise_error(/aka get_by_test_id\("a"\)/)
+      end
+    ensure
+      playwright.selectors.set_test_id_attribute('data-testid')
+    end
+  end
+end

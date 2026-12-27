@@ -122,6 +122,7 @@ module Playwright
         params[:headers] = HttpHeaders.new(headers).as_serialized
       end
 
+      update_with_playwright_selectors_options(params)
       result = @channel.send_message_to_server_result('connectOverCDP', params)
       browser = ChannelOwners::Browser.from(result['browser'])
       browser.send(:connect_to_browser_type, self, nil)
