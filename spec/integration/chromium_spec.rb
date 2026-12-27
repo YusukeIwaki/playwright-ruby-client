@@ -208,3 +208,22 @@ RSpec.describe 'connect-over-cdp' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/connect-over-cdp.spec.ts
+RSpec.describe 'connect-over-cdp' do
+  it 'CD-058 should click in a background page with noDefaults' do
+    skip unless chromium? && !remote?
+
+    browser_type.launch(args: ['--remote-debugging-port=9339']) do
+      browser_type.connect_over_cdp('http://127.0.0.1:9339/', noDefaults: true) do |connected|
+        context = connected.contexts.first
+        page = context.new_page
+        page.set_content(%q{<button onclick="this.textContent = 'Clicked'">Click me</button>})
+        context.new_page.bring_to_front
+        button = page.get_by_role('button')
+        button.click(timeout: 5000)
+        expect(button.text_content).to eq('Clicked')
+      end
+    end
+  end
+end
