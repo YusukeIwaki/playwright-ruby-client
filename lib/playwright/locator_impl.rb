@@ -1,3 +1,4 @@
+require_relative './visible_selector'
 require 'json'
 require_relative './locator_utils'
 
@@ -57,7 +58,7 @@ module Playwright
     private def to_protocol
       {
         frame: @frame.channel,
-        selector: @selector,
+        selector: selector_for_query,
       }
     end
 
@@ -69,6 +70,12 @@ module Playwright
 
     private def same_frame?(other)
       @frame == other.instance_variable_get(:@frame)
+    end
+
+    private def selector_for_query
+      return @selector unless page.context.locate_only_visible?
+
+      @visible_selector ||= VisibleSelector.restrict(@selector)
     end
 
     private def selector_json
@@ -83,9 +90,9 @@ module Playwright
       timeout_or_default = _timeout(timeout)
       start_time = Time.now
 
-      handle = @frame.wait_for_selector(@selector, strict: true, state: 'attached', timeout: timeout_or_default)
+      handle = @frame.wait_for_selector(selector_for_query, strict: true, state: 'attached', timeout: timeout_or_default)
       unless handle
-        raise "Could not resolve #{@selector} to DOM Element"
+        raise "Could not resolve #{selector_for_query} to DOM Element"
       end
 
       call_options = {
@@ -117,7 +124,7 @@ module Playwright
           timeout: nil,
           trial: nil)
 
-      @frame.check(@selector,
+      @frame.check(selector_for_query,
         strict: true,
         force: force,
         noWaitAfter: noWaitAfter,
@@ -140,7 +147,7 @@ module Playwright
           trial: nil,
           steps: nil)
 
-      @frame.click(@selector,
+      @frame.click(selector_for_query,
         strict: true,
         button: button,
         clickCount: clickCount,
@@ -167,7 +174,7 @@ module Playwright
           trial: nil,
           steps: nil)
 
-      @frame.dblclick(@selector,
+      @frame.dblclick(selector_for_query,
         strict: true,
         button: button,
         delay: delay,
@@ -182,7 +189,7 @@ module Playwright
     end
 
     def dispatch_event(type, eventInit: nil, timeout: nil)
-      @frame.dispatch_event(@selector, type, strict: true, eventInit: eventInit, timeout: timeout)
+      @frame.dispatch_event(selector_for_query, type, strict: true, eventInit: eventInit, timeout: timeout)
     end
 
     def drag_to(target,
@@ -196,8 +203,8 @@ module Playwright
           steps: nil)
 
       @frame.drag_and_drop(
-        @selector,
-        target.instance_variable_get(:@selector),
+        selector_for_query,
+        target.send(:selector_for_query),
         force: force,
         noWaitAfter: noWaitAfter,
         scroll: scroll,
@@ -217,7 +224,7 @@ module Playwright
     end
 
     def evaluate_all(expression, arg: nil)
-      @frame.eval_on_selector_all(@selector, expression, arg: arg)
+      @frame.eval_on_selector_all(selector_for_query, expression, arg: arg)
     end
 
     def evaluate_handle(expression, arg: nil, timeout: nil)
@@ -227,11 +234,11 @@ module Playwright
     end
 
     def fill(value, force: nil, noWaitAfter: nil, timeout: nil)
-      @frame.fill(@selector, value, strict: true, force: force, noWaitAfter: noWaitAfter, timeout: timeout)
+      @frame.fill(selector_for_query, value, strict: true, force: force, noWaitAfter: noWaitAfter, timeout: timeout)
     end
 
     def clear(force: nil, noWaitAfter: nil, timeout: nil)
-      @frame.fill(@selector, '', strict: true, force: force, noWaitAfter: noWaitAfter, timeout: timeout)
+      @frame.fill(selector_for_query, '', strict: true, force: force, noWaitAfter: noWaitAfter, timeout: timeout)
     end
 
     def locator(
@@ -262,11 +269,11 @@ module Playwright
     end
 
     def element_handle(timeout: nil)
-      @frame.wait_for_selector(@selector, strict: true, state: 'attached', timeout: timeout)
+      @frame.wait_for_selector(selector_for_query, strict: true, state: 'attached', timeout: timeout)
     end
 
     def element_handles
-      @frame.query_selector_all(@selector)
+      @frame.query_selector_all(selector_for_query)
     end
 
     def content_frame
@@ -355,12 +362,12 @@ module Playwright
     end
 
     def focus(timeout: nil)
-      @frame.focus(@selector, strict: true, timeout: timeout)
+      @frame.focus(selector_for_query, strict: true, timeout: timeout)
     end
 
     def blur(timeout: nil)
       params = {
-        selector: @selector,
+        selector: selector_for_query,
         strict: true,
         timeout: _timeout(timeout),
       }.compact
@@ -372,15 +379,15 @@ module Playwright
     end
 
     def count
-      @frame.eval_on_selector_all(@selector, 'ee => ee.length')
+      @frame.eval_on_selector_all(selector_for_query, 'ee => ee.length')
     end
 
     def get_attribute(name, timeout: nil)
-      @frame.get_attribute(@selector, name, strict: true, timeout: timeout)
+      @frame.get_attribute(selector_for_query, name, strict: true, timeout: timeout)
     end
 
     def resolve_selector
-      @frame.channel.send_message_to_server('resolveSelector', { selector: @selector })
+      @frame.channel.send_message_to_server('resolveSelector', { selector: selector_for_query })
     end
 
     def hover(
@@ -391,7 +398,7 @@ module Playwright
           scroll: nil,
           timeout: nil,
           trial: nil)
-      @frame.hover(@selector,
+      @frame.hover(selector_for_query,
         strict: true,
         force: force,
         modifiers: modifiers,
@@ -403,25 +410,25 @@ module Playwright
     end
 
     def inner_html(timeout: nil)
-      @frame.inner_html(@selector, strict: true, timeout: timeout)
+      @frame.inner_html(selector_for_query, strict: true, timeout: timeout)
     end
 
     def inner_text(timeout: nil)
-      @frame.inner_text(@selector, strict: true, timeout: timeout)
+      @frame.inner_text(selector_for_query, strict: true, timeout: timeout)
     end
 
     def input_value(timeout: nil)
-      @frame.input_value(@selector, strict: true, timeout: timeout)
+      @frame.input_value(selector_for_query, strict: true, timeout: timeout)
     end
 
     %i[checked? disabled? editable? enabled? hidden? visible?].each do |method_name|
       define_method(method_name) do |timeout: nil|
-        @frame.public_send(method_name, @selector, strict: true, timeout: timeout)
+        @frame.public_send(method_name, selector_for_query, strict: true, timeout: timeout)
       end
     end
 
     def press(key, delay: nil, noWaitAfter: nil, timeout: nil)
-      @frame.press(@selector, key, strict: true, noWaitAfter: noWaitAfter, timeout: timeout)
+      @frame.press(selector_for_query, key, strict: true, noWaitAfter: noWaitAfter, timeout: timeout)
     end
 
     def screenshot(
@@ -455,7 +462,7 @@ module Playwright
 
     def aria_snapshot(boxes: nil, depth: nil, mode: nil, timeout: nil)
       params = {
-        selector: @selector,
+        selector: selector_for_query,
         timeout: _timeout(timeout),
       }
       params[:boxes] = boxes unless boxes.nil?
@@ -466,7 +473,7 @@ module Playwright
     end
 
     def normalize
-      result = @frame.channel.send_message_to_server_result('resolveSelector', { selector: @selector, sdkLanguage: 'python' })
+      result = @frame.channel.send_message_to_server_result('resolveSelector', { selector: selector_for_query, sdkLanguage: 'python' })
       LocatorImpl.new(
         frame: @frame,
         selector: result['resolvedSelector'],
@@ -489,7 +496,7 @@ module Playwright
           noWaitAfter: nil,
           timeout: nil)
 
-      @frame.select_option(@selector,
+      @frame.select_option(selector_for_query,
         strict: true,
         element: element,
         index: index,
@@ -507,11 +514,11 @@ module Playwright
     end
 
     def set_input_files(files, noWaitAfter: nil, timeout: nil)
-      @frame.set_input_files(@selector, files, strict: true, noWaitAfter: noWaitAfter, timeout: timeout)
+      @frame.set_input_files(selector_for_query, files, strict: true, noWaitAfter: noWaitAfter, timeout: timeout)
     end
 
     def drop(payload, position: nil, timeout: nil)
-      @frame.drop(@selector,
+      @frame.drop(selector_for_query,
         payload,
         strict: true,
         position: position,
@@ -526,7 +533,7 @@ module Playwright
           scroll: nil,
           timeout: nil,
           trial: nil)
-      @frame.tap_point(@selector,
+      @frame.tap_point(selector_for_query,
         strict: true,
         force: force,
         modifiers: modifiers,
@@ -538,11 +545,11 @@ module Playwright
     end
 
     def text_content(timeout: nil)
-      @frame.text_content(@selector, strict: true, timeout: timeout)
+      @frame.text_content(selector_for_query, strict: true, timeout: timeout)
     end
 
     def type(text, delay: nil, noWaitAfter: nil, timeout: nil)
-      @frame.type(@selector, text, strict: true, delay: delay, noWaitAfter: noWaitAfter, timeout: timeout)
+      @frame.type(selector_for_query, text, strict: true, delay: delay, noWaitAfter: noWaitAfter, timeout: timeout)
     end
 
     def press_sequentially(text, delay: nil, noWaitAfter: nil, timeout: nil)
@@ -556,7 +563,7 @@ module Playwright
           scroll: nil,
           timeout: nil,
           trial: nil)
-      @frame.uncheck(@selector,
+      @frame.uncheck(selector_for_query,
         strict: true,
         force: force,
         noWaitAfter: noWaitAfter,
@@ -569,7 +576,7 @@ module Playwright
     def wait_for_function(expression, arg: nil, timeout: nil)
       @frame.channel.send_message_to_server(
         'waitForFunction',
-        selector: @selector,
+        selector: selector_for_query,
         strict: true,
         expression: expression,
         isFunction: true,
@@ -580,7 +587,7 @@ module Playwright
     end
 
     def wait_for(state: nil, timeout: nil)
-      @frame.wait_for_selector(@selector, strict: true, state: state, timeout: timeout)
+      @frame.wait_for_selector(selector_for_query, strict: true, state: state, timeout: timeout)
     end
 
     def set_checked(checked, **options)
@@ -592,20 +599,20 @@ module Playwright
     end
 
     def all_inner_texts
-      @frame.eval_on_selector_all(@selector, 'ee => ee.map(e => e.innerText)')
+      @frame.eval_on_selector_all(selector_for_query, 'ee => ee.map(e => e.innerText)')
     end
 
     def all_text_contents
-      @frame.eval_on_selector_all(@selector, "ee => ee.map(e => e.textContent || '')")
+      @frame.eval_on_selector_all(selector_for_query, "ee => ee.map(e => e.textContent || '')")
     end
 
     def highlight(style: nil)
-      @frame.highlight(@selector, style: style)
+      @frame.highlight(selector_for_query, style: style)
       DisposableStub.new { hide_highlight }
     end
 
     def hide_highlight
-      @frame.hide_highlight(@selector)
+      @frame.hide_highlight(selector_for_query)
     end
 
     def _assertions(timeout, is_not, message)
@@ -613,7 +620,7 @@ module Playwright
     end
 
     def expect(expression, options, title)
-      @frame.expect(@selector, expression, options, title)
+      @frame.expect(selector_for_query, expression, options, title)
     end
   end
 end

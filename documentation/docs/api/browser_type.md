@@ -168,6 +168,7 @@ def launch_persistent_context(
       isMobile: nil,
       javaScriptEnabled: nil,
       locale: nil,
+      locateOnlyVisible: nil,
       noViewport: nil,
       offline: nil,
       permissions: nil,

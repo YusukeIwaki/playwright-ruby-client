@@ -252,6 +252,10 @@ module Playwright
       @timeout_settings.default_timeout = timeout
     end
 
+    def locate_only_visible?
+      @options && (@options[:locateOnlyVisible] || @options['locateOnlyVisible'])
+    end
+
     def pages
       @pages.to_a
     end
