@@ -451,6 +451,54 @@ end
 
 # https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
 RSpec.describe 'tracing' do
+  it 'TR-013 should respect tracesDir and name', sinatra: true do
+    skip 'requires local trace files' if remote?
+
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        browser_type.launch(tracesDir: 'traces') do |launched|
+          context = launched.new_context
+          page = context.new_page
+          context.tracing.start(name: 'name1', snapshots: true)
+          page.goto("#{server_prefix}/one-style.html")
+          context.tracing.stop_chunk(path: 'trace1.zip')
+          context.tracing.start_chunk(name: 'name2')
+          page.goto("#{server_prefix}/har.html")
+          context.tracing.stop(path: 'trace2.zip')
+          [1, 2].each do |i|
+            expect(File.exist?("trace#{i}.zip")).to be(true)
+            expect(File.exist?("traces/name#{i}.trace")).to be(true)
+            expect(File.exist?("traces/name#{i}.network")).to be(true)
+          end
+
+          context.tracing.start(name: 'discarded', screenshots: true, snapshots: true, screenSnapshots: true, ariaSnapshots: true)
+          page.goto("#{server_prefix}/har.html")
+          page.evaluate("() => document.styleSheets[0].insertRule('.discarded-rule { color: red }')")
+          page.click('body')
+          folders = %w[screencast screenshots aria]
+          resources = -> { Dir['traces/resources/*'].sort }
+          snapshots = -> { resources.call.select { |file| File.binread(file).include?('.discarded-rule') } }
+          Timeout.timeout(5) do
+            sleep 0.05 until folders.all? { |folder| !Dir["traces/#{folder}/*"].empty? }
+            sleep 0.05 until snapshots.call.size == 1
+          end
+          network = resources.call - snapshots.call
+          context.tracing.stop_chunk
+          Timeout.timeout(5) do
+            sleep 0.05 while File.exist?('traces/discarded.trace')
+            sleep 0.05 until folders.all? { |folder| Dir["traces/#{folder}/*"].empty? }
+            sleep 0.05 until resources.call == network
+          end
+          expect(File.exist?('traces/discarded.network')).to be(true)
+          context.tracing.stop
+        end
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
   it 'resolves tracesDir when launching a persistent context', sinatra: true do
     skip if remote?
     Dir.mktmpdir do |dir|

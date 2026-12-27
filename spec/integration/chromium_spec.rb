@@ -354,3 +354,29 @@ RSpec.describe 'connect-over-cdp', sinatra: true do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/connect-over-cdp.spec.ts
+RSpec.describe 'connect-over-cdp' do
+  it 'CD-007 should write traces to provided artifactsDir on connectOverCDP' do
+    skip unless chromium? && !remote?
+    Dir.mktmpdir do |dir|
+      artifacts = File.join(dir, 'custom-artifacts')
+      browser_type.launch(args: ['--remote-debugging-port=9339']) do |server|
+        browser_type.connect_over_cdp('http://127.0.0.1:9339/', artifactsDir: artifacts) do |connected|
+          context = connected.contexts.first
+          context.tracing.start(name: 'cdp-trace', snapshots: true, screenshots: true)
+          context.new_page.set_content('<button>Hello</button>')
+          Timeout.timeout(5) { sleep 0.05 until File.exist?(File.join(artifacts, 'cdp-trace.trace')) }
+          context.tracing.stop_chunk
+          expect(File.exist?(File.join(artifacts, 'cdp-trace.network'))).to be(true)
+          expect(File.directory?(File.join(artifacts, 'resources'))).to be(true)
+          disconnected = Queue.new
+          connected.once('disconnected', ->(*) { disconnected << true })
+          server.close
+          Timeout.timeout(5) { disconnected.pop }
+        end
+      end
+      expect(File.directory?(artifacts)).to be(true)
+    end
+  end
+end
