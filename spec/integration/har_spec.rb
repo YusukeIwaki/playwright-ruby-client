@@ -301,6 +301,32 @@ end
 
 # https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
 RSpec.describe 'har', sinatra: true do
+  # The Ruby API cannot intercept the driver's internalBody promise. Verify the
+  # exported content for both pages immediately after their fetches complete.
+  it 'HA-115 should include response bodies from both pages when flushing' do
+    urls = %w[/body-1 /body-2].map do |path|
+      url = "#{server_prefix}#{path}"
+      sinatra.get(path) { content_type 'text/plain'; url }
+      url
+    end
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'tracing.har')
+      with_context do |context|
+        pages = 2.times.map { context.new_page.tap { |page| page.goto(server_empty_page) } }
+        context.tracing.start_har(path)
+        pages.zip(urls).each do |page, url|
+          page.evaluate('url => fetch(url).then(response => response.text())', arg: url)
+        end
+        context.tracing.stop_har
+        entries = JSON.parse(File.read(path)).dig('log', 'entries')
+        expect(entries.map { |e| e.dig('response', 'content', 'text') }).to eq(urls)
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
+RSpec.describe 'har', sinatra: true do
   it 'resolves the HAR update path before the working directory changes' do
     Dir.mktmpdir do |dir|
       with_context do |context|
