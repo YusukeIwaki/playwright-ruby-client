@@ -114,4 +114,43 @@ RSpec.describe 'page-goto', sinatra: true do
       finish.fulfill(true)
     end
   end
+
+  def expect_redirect_chain(page, origin)
+    urls = ["#{origin}/redirect1", "#{server_cross_process_prefix}/redirect2", server_empty_page]
+    finished = []
+    failed = []
+    page.on('requestfinished', ->(request) { finished << request.url })
+    page.on('requestfailed', ->(request) { failed << request.url })
+    request = page.goto(urls.first).request
+    chain = []
+    while request
+      chain.unshift(request)
+      request = request.redirected_from
+    end
+    expect(chain.map(&:url)).to eq(urls)
+    expect(chain.map { |r| r.response.status }).to eq([302, 302, 200])
+    Timeout.timeout(5) { sleep 0.05 until (urls - finished).empty? }
+    expect(failed).to be_empty
+  end
+
+  it 'NA-100 should report cross-process redirect chain back to the initial site' do
+    with_page do |page|
+      page.goto("#{server_cross_process_prefix}/empty.html").finished
+      page.goto("#{server_prefix}/title.html").finished
+      expect_redirect_chain(page, server_prefix)
+    end
+  end
+
+  [false, true].each do |with_route|
+    it "NA-101 should report cross-process redirect chain through visited sites#{' with route' if with_route}" do
+      with_visited_sites do |page, third|
+        routed = []
+        if with_route
+          page.route('**/*', ->(route, _) { routed << route.request.url; route.continue })
+        end
+        expect_redirect_chain(page, third)
+        expect(routed).to eq(["#{third}/redirect1"]) if with_route
+      end
+    end
+  end
 end
