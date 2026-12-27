@@ -221,3 +221,18 @@ RSpec.describe 'workers' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-005 should have timestamp on worker console messages' do
+    with_page do |page|
+      before = (Time.now.to_f * 1000).floor - 10
+      message = page.expect_console_message do
+        page.evaluate(%q{() => new Worker(URL.createObjectURL(new Blob(['console.log("ts")'], { type: 'application/javascript' })))})
+      end
+      after = (Time.now.to_f * 1000).floor + 10
+      expect(message.text).to eq('ts')
+      expect(message.timestamp).to be_between(before, after)
+    end
+  end
+end

@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-wait-for-function.spec.ts
 
 RSpec.describe 'Page#wait_for_function' do
   it 'should accept a string' do
@@ -19,7 +20,7 @@ RSpec.describe 'Page#wait_for_function' do
   #   });
   # });
 
-  it 'should poll on interval' do
+  it 'WA-004 should poll on interval' do
     polling = 100
     with_page do |page|
       js = <<~JAVASCRIPT
@@ -32,7 +33,8 @@ RSpec.describe 'Page#wait_for_function' do
       }
       JAVASCRIPT
       time_delta = page.wait_for_function(js, polling: polling)
-      expect(time_delta.json_value).to be >= polling
+      # Firefox timers can fire one millisecond early.
+      expect(time_delta.json_value).to be >= (polling - 1)
     end
   end
 

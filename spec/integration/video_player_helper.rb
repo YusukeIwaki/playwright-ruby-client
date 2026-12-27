@@ -73,6 +73,8 @@ module IntegrationVideoHelpers
       page.evaluate('() => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f)))')
     end
     page.screenshot
+    # The screenshot forces a screencast frame. Wait for its delivery before stopping.
+    page.evaluate('() => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f)))')
   end
 
   def find_videos(video_dir)
