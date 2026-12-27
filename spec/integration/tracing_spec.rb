@@ -1,5 +1,6 @@
 require 'spec_helper'
 require 'securerandom'
+require 'open3'
 require 'tmpdir'
 
 # https://github.com/microsoft/playwright/blob/v1.64.0/tests/library/chromium/tracing.spec.ts
@@ -92,11 +93,27 @@ RSpec.describe 'tracing' do
   end
 end
 
-# https://github.com/microsoft/playwright/blob/master/tests/tracing.spec.ts
-RSpec.describe 'tracing' do
-  before { skip unless chromium? }
+module TraceReader
+  def read_trace(path)
+    names, error, status = Open3.capture3('unzip', '-Z1', path)
+    raise error unless status.success?
+    resources = names.lines.map(&:strip).reject { |name| name.end_with?('/') }.to_h do |name|
+      content, error, status = Open3.capture3('unzip', '-p', path, name)
+      raise error unless status.success?
+      [name, content]
+    end
+    events = resources.select { |name, _| name.end_with?('.trace', '.network') }.values.flat_map do |data|
+      data.lines.reject { |line| line.strip.empty? }.map { |line| JSON.parse(line) }
+    end
+    [events, resources]
+  end
+end
 
-  it 'should collect trace with resources, but no js', sinatra: true, tracing: true do
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
+  include TraceReader
+
+  it 'TR-001 should collect trace with resources, but no js', sinatra: true, tracing: true do
     with_context do |context|
       page = context.new_page
 
@@ -104,11 +121,28 @@ RSpec.describe 'tracing' do
       page.goto("#{server_prefix}/frames/frame.html")
       page.content = '<button>Click</button>'
       page.click('"Click"')
-      sleep 2 # Give it some time to produce screenshots.
+      page.mouse.move(20, 20)
+      page.mouse.dblclick(30, 30)
+      page.keyboard.insert_text('abc')
+      page.goto("#{server_prefix}/input/fileupload.html")
+      file = File.expand_path('../assets/file-to-upload.txt', __dir__)
+      page.locator('input[type="file"]').set_input_files(file)
+      page.query_selector('input[type="file"]').set_input_files(file)
+      page.wait_for_timeout(2000) # Give it some time to produce screenshots.
       page.close
       Dir.mktmpdir do |dir|
         trace = File.join(dir, 'trace.zip')
         context.tracing.stop(path: trace)
+        events, = read_trace(trace)
+        expect(events.first['type']).to eq('context-options')
+        expect(events.map { |event| event['type'] }).to include('frame-snapshot', 'screencast-frame')
+        resources = events.select { |e| e['type'] == 'resource-snapshot' }.map { |e| e['snapshot'] }
+        style = resources.find { |r| r['request']['url'].end_with?('style.css') }
+        expect(style.dig('response', 'content', '_file')).to be_truthy
+        script = resources.find { |r| r['request']['url'].end_with?('script.js') }
+        expect(script.dig('response', 'content', '_file')).to be_nil
+        expect(script.dig('response', 'bodySize')).to be > 0
+        expect(script.dig('response', 'headersSize')).to be > 0
       end
     end
   end
@@ -222,22 +256,8 @@ end
 
 # https://github.com/microsoft/playwright/blob/v1.63.0/tests/library/tracing.spec.ts
 RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
-  require 'open3'
+  include TraceReader
   require 'chunky_png'
-
-  def read_trace(path)
-    names, error, status = Open3.capture3('unzip', '-Z1', path)
-    raise error unless status.success?
-    resources = names.lines.map(&:strip).reject { |name| name.end_with?('/') }.to_h do |name|
-      content, error, status = Open3.capture3('unzip', '-p', path, name)
-      raise error unless status.success?
-      [name, content]
-    end
-    events = resources.select { |name, _| name.end_with?('.trace', '.network') }.values.flat_map do |data|
-      data.lines.reject { |line| line.strip.empty? }.map { |line| JSON.parse(line) }
-    end
-    [events, resources]
-  end
 
   it 'should not collect action screenshots and aria snapshots by default' do
     with_context do |context|
