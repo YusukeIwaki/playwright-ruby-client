@@ -1,13 +1,14 @@
 require 'spec_helper'
 
+# https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/tap.spec.ts#L119
 RSpec.describe 'tap_point' do
   it 'should send well formed touch points' do
     with_page(hasTouch: true) do |page|
-      promises = [
-        Concurrent::Promises.future {
-          page.evaluate(<<~JAVASCRIPT)
-          () => new Promise(resolve => {
-            document.addEventListener('touchstart', event => {
+      # Register both listeners before the tap, then await the events afterwards.
+      page.evaluate(<<~JAVASCRIPT)
+        () => {
+          const touches = type => new Promise(resolve => {
+            document.addEventListener(type, event => {
               resolve([...event.touches].map(t => ({
                 identifier: t.identifier,
                 clientX: t.clientX,
@@ -19,35 +20,14 @@ RSpec.describe 'tap_point' do
                 rotationAngle: 'rotationAngle' in t ? t.rotationAngle : t['webkitRotationAngle'],
                 force: 'force' in t ? t.force : t['webkitForce'],
               })));
-            }, false);
-          })
-          JAVASCRIPT
-        },
-        Concurrent::Promises.future {
-          page.evaluate(<<~JAVASCRIPT)
-          () => new Promise(resolve => {
-            document.addEventListener('touchend', event => {
-              resolve([...event.touches].map(t => ({
-                identifier: t.identifier,
-                clientX: t.clientX,
-                clientY: t.clientY,
-                pageX: t.pageX,
-                pageY: t.pageY,
-                radiusX: 'radiusX' in t ? t.radiusX : t['webkitRadiusX'],
-                radiusY: 'radiusY' in t ? t.radiusY : t['webkitRadiusY'],
-                rotationAngle: 'rotationAngle' in t ? t.rotationAngle : t['webkitRotationAngle'],
-                force: 'force' in t ? t.force : t['webkitForce'],
-              })));
-            }, false);
-          })
-          JAVASCRIPT
-        },
-      ]
+            }, { once: true });
+          });
+          window.touchEvents = Promise.all([touches('touchstart'), touches('touchend')]);
+        }
+      JAVASCRIPT
 
-      # make sure the evals hit the page
-      page.evaluate('() => void 0')
       page.touchscreen.tap_point(40, 60)
-      touchstart, touchend = Concurrent::Promises.zip(*promises).value!
+      touchstart, touchend = page.evaluate('() => window.touchEvents')
       expect(touchstart).to eq([{
         'clientX' => 40,
         'clientY' => 60,
