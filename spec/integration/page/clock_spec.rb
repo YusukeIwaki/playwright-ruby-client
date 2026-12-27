@@ -592,3 +592,21 @@ RSpec.describe 'Clock API' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/unit/clock.spec.ts
+RSpec.describe 'clock' do
+  it 'CK-222 should keep EventTarget methods on performance' do
+    with_page do |page|
+      page.clock.install
+      events = page.evaluate(<<~JS)
+        () => {
+          const events = [];
+          performance.addEventListener('foo', event => events.push(event.type));
+          performance.dispatchEvent(new Event('foo'));
+          return events;
+        }
+      JS
+      expect(events).to eq(['foo'])
+    end
+  end
+end
