@@ -63,10 +63,21 @@ module Playwright
       end
     end
 
-    def connect(endpoint, exposeNetwork: nil, headers: nil, slowMo: nil, timeout: nil, &block)
+    def connect(endpoint, exposeNetwork: nil, headers: nil, launchOptions: nil, slowMo: nil, timeout: nil, &block)
+      defaults = { 'x-playwright-browser' => name }
+      if launchOptions
+        options = launchOptions.transform_keys(&:to_s)
+        ignored = options.delete('ignoreDefaultArgs')
+        options['ignoreAllDefaultArgs'] = ignored == true
+        options['ignoreDefaultArgs'] = ignored if ignored.is_a?(Array)
+        if options['env'].is_a?(Hash)
+          options['env'] = options['env'].map { |key, value| { name: key, value: value.to_s } }
+        end
+        defaults['x-playwright-launch-options'] = JSON.generate(options, ascii_only: true)
+      end
       params = {
         endpoint: endpoint,
-        headers: { 'x-playwright-browser' => name }.merge(headers || {}),
+        headers: defaults.merge(headers || {}),
         exposeNetwork: exposeNetwork,
         slowMo: slowMo,
         timeout: @timeout_settings.timeout(timeout),
