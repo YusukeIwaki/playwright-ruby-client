@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
 require 'open3'
 require 'tmpdir'
 
@@ -13,6 +14,24 @@ RSpec.describe 'HAR' do
     raise "failed to read har archive:\n#{stderr}" unless status.success?
 
     { 'har.har' => content }
+  end
+
+  it 'HA-003 should have pages' do
+    log = with_page_with_har do |page|
+      page.goto('data:text/html,<title>Hello</title>')
+      page.wait_for_load_state(state: 'domcontentloaded')
+      other = page.context.new_page
+      other.expect_event('dialog') do
+        other.goto('data:text/html,<body onload="alert(1)">', waitUntil: 'commit')
+      end
+    end
+    expect(log['pages'].size).to eq(2)
+    entry = log['pages'].first
+    expect(entry['id']).to be_truthy
+    expect(entry['title']).to eq('Hello')
+    expect(Time.iso8601(entry['startedDateTime'])).to be > Time.now - 3600
+    expect(entry['pageTimings']['onContentLoad']).to be > 0
+    expect(entry['pageTimings']['onLoad']).to be > 0
   end
 
   def with_page_with_har(**options, &block)
