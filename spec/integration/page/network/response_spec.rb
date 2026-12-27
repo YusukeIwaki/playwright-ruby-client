@@ -78,3 +78,23 @@ RSpec.describe 'response' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-network-response.spec.ts
+RSpec.describe 'page-network-response' do
+  it 'NE-145 should return source for a module script loaded from cache', sinatra: true do
+    source = 400.times.map { |i| "export function f#{i}() { return #{i}; }" }.join("\n")
+    sinatra.get('/module.js') do
+      content_type 'text/javascript'
+      headers 'Cache-Control' => 'max-age=3600'
+      source
+    end
+    sinatra.get('/module.html') { '<script type="module" src="/module.js"></script>' }
+    with_page do |page|
+      5.times do
+        response = page.expect_response('**/module.js') { page.goto("#{server_prefix}/module.html") }
+        expect(response.body).to eq(source)
+        page.wait_for_timeout(500)
+      end
+    end
+  end
+end

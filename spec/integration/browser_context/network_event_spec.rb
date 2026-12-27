@@ -99,3 +99,21 @@ RSpec.describe 'network event' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-network-event.spec.ts
+RSpec.describe 'browsercontext-network-event' do
+  it 'NE-144 should not wait for navigation after background cache revalidation', sinatra: true do
+    sinatra.get('/swr.html') do
+      headers 'Cache-Control' => 's-maxage=900, stale-while-revalidate=31535100', 'ETag' => '"v1"'
+      halt 304 if request.env['HTTP_IF_NONE_MATCH'] == '"v1"'
+      '<h1>Hello</h1>'
+    end
+    with_context do |context|
+      context.new_page.goto("#{server_prefix}/swr.html")
+      other = context.new_page
+      other.goto("#{server_prefix}/swr.html")
+      other.wait_for_timeout(1000)
+      expect(other.locator('h1').text_content).to eq('Hello')
+    end
+  end
+end
