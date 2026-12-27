@@ -252,7 +252,8 @@ module Playwright
     end
 
     def new_cdp_session(page)
-      resp = @channel.send_message_to_server('newCDPSession', page: page.channel)
+      target = page.is_a?(ChannelOwners::Frame) ? { frame: page.channel } : { page: page.channel }
+      resp = @channel.send_message_to_server('newCDPSession', **target)
       ChannelOwners::CDPSession.from(resp)
     end
 

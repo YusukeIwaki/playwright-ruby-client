@@ -246,6 +246,30 @@ RSpec.describe 'chromium' do
   end
 end
 
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/oopif.spec.ts
+RSpec.describe 'oopif', sinatra: true do
+  it 'OO-030 should detach an oopif that was removed right after it went cross-process' do
+    skip unless chromium?
+    with_page do |page|
+      page.goto(server_empty_page)
+      page.evaluate(<<~JS, arg: "#{server_cross_process_prefix}/grid.html")
+        async url => {
+          for (let delay = 0; delay < 20; delay += 0.5) {
+            const iframe = document.createElement('iframe');
+            iframe.src = url;
+            document.body.appendChild(iframe);
+            await new Promise(f => setTimeout(f, 0));
+            const start = performance.now();
+            while (performance.now() - start < delay) {}
+            iframe.remove();
+          }
+        }
+      JS
+      Timeout.timeout(5) { sleep 0.05 until page.frames.size == 1 }
+    end
+  end
+end
+
 # https://github.com/microsoft/playwright/blob/main/tests/library/chromium/extensions.spec.ts
 RSpec.describe 'extensions' do
   it 'CR-037 should give access to the service worker' do
@@ -262,6 +286,71 @@ RSpec.describe 'extensions' do
         'timezone' => timezone_id,
         'localDate' => timezone_id == 'Asia/Tokyo' ? '2030-01-01T14:00:00.000Z' : '2030-01-02T04:00:00.000Z',
       )
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/chromium/connect-over-cdp.spec.ts
+RSpec.describe 'connect-over-cdp', sinatra: true do
+  it 'CD-057 should connect to an existing page that activated a prerender' do
+    skip unless chromium? && !remote?
+    skip 'Requires full Chromium' unless File.executable?(browser_type.executable_path)
+
+    started = Concurrent::Promises.resolvable_future
+    sinatra.get('/prerender-started') { started.fulfill(true); '' }
+    sinatra.get('/wait-for-prerender') { started.wait(10); '' }
+    sinatra.get('/prerender-a.html') do
+      <<~HTML
+        <script type="speculationrules">{"prerender":[{"source":"list","urls":["/prerender-b.html"]}]}</script>
+        <a id="go" href="/prerender-b.html">go</a>
+        <script>fetch('/wait-for-prerender').then(() => go.click())</script>
+      HTML
+    end
+    sinatra.get('/prerender-b.html') do
+      <<~HTML
+        <title>Page B</title><button onclick="alert('hi')">button</button>
+        <script>if (document.prerendering) fetch('/prerender-started')</script>
+      HTML
+    end
+
+    # A DevTools session attached before activation would prevent prerendering.
+    Dir.mktmpdir do |dir|
+      pid = Process.spawn(browser_type.executable_path, '--headless=new', '--remote-debugging-port=0',
+                          "--user-data-dir=#{dir}", '--no-first-run', '--no-default-browser-check',
+                          '--no-sandbox', '--password-store=basic', '--use-mock-keychain',
+                          err: File.join(dir, 'stderr.log'))
+      url = "#{server_prefix}/prerender-b.html"
+      endpoint = Timeout.timeout(12) do
+        port_file = File.join(dir, 'DevToolsActivePort')
+        sleep 0.05 until File.exist?(port_file) && File.readlines(port_file).size == 2
+        port = File.readlines(port_file).first.to_i
+        http = Net::HTTP.new('127.0.0.1', port)
+        target = JSON.parse(http.put("/json/new?#{server_prefix}/prerender-a.html", '').body)
+        loop do
+          tabs = JSON.parse(http.get('/json/list').body)
+          break if tabs.any? { |tab| tab['id'] == target['id'] && tab['url'] == url }
+          sleep 0.05
+        end
+        "http://127.0.0.1:#{port}/"
+      end
+      browser_type.connect_over_cdp(endpoint) do |connected|
+        page = connected.contexts.first.pages.find { |p| p.url == url }
+        expect(page.title).to eq('Page B')
+        expect(page.evaluate("performance.getEntriesByType('navigation')[0].activationStart")).to be > 0
+        expect(page.locator('button').bounding_box).to be_truthy
+        session = page.context.new_cdp_session(page.main_frame)
+        result = session.send_message('Runtime.evaluate', params: { expression: 'document.title' })
+        expect(result.dig('result', 'value')).to eq('Page B')
+        message = nil
+        page.on('dialog', ->(dialog) { message = dialog.message; dialog.dismiss })
+        page.locator('button').click
+        expect(message).to eq('hi')
+      end
+    ensure
+      if pid
+        Process.kill('TERM', pid)
+        Process.wait(pid)
+      end
     end
   end
 end
