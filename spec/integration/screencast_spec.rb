@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/screencast.spec.ts
 require_relative 'video_player_helper'
 
 # https://github.com/microsoft/playwright/blob/release-1.60/tests/library/screencast.spec.ts
@@ -6,6 +7,26 @@ RSpec.describe 'screencast', sinatra: true do
   include IntegrationVideoHelpers
 
   before { skip 'screencast is not available in remote mode' if remote? }
+
+  it 'SC-040 start should record a page opened in the background' do
+    skip 'Firefox records the selected tab' if firefox?
+
+    size = { width: 800, height: 800 }
+    Dir.mktmpdir do |dir|
+      with_context(viewport: size) do |context|
+        context.new_page
+        page = context.new_page(background: true)
+        path = File.join(dir, 'background-video.webm')
+        page.screencast.start(path: path, size: size)
+        page.evaluate("() => document.body.style.backgroundColor = 'red'")
+        ensure_some_frames(page)
+        page.screencast.stop
+        # macOS WebKit scales background content to 90% and pads the frame gray.
+        content_width = webkit? && RUBY_PLATFORM.include?('darwin') ? 720 : size[:width]
+        expect_red_frames(path, size, content_width: content_width)
+      end
+    end
+  end
 
   it 'screencast.start delivers frames via onFrame callback' do
     context = browser.new_context(viewport: { width: 1000, height: 400 })

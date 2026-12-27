@@ -120,18 +120,18 @@ module IntegrationVideoHelpers
     raise "Expected all pixels to satisfy #{predicate_name}, found bad pixel (#{rgba})"
   end
 
-  def expect_red_frames(video_file, size)
-    expect_frames(video_file, size, :almost_red?) { |color| almost_red?(color) }
+  def expect_red_frames(video_file, size, content_width: size[:width])
+    expect_frames(video_file, size, :almost_red?, content_width: content_width) { |color| almost_red?(color) }
   end
 
-  def expect_frames(video_file, size, predicate_name, &predicate)
+  def expect_frames(video_file, size, predicate_name, content_width: size[:width], &predicate)
     video_player = IntegrationVideoPlayer.new(video_file)
     expect(video_player.duration).to be > 0
     expect(video_player.video_width).to eq(size[:width])
     expect(video_player.video_height).to eq(size[:height])
 
     expect_all(video_player.seek_last_frame, predicate_name, &predicate)
-    expect_all(video_player.seek_last_frame(offset: { x: size[:width] - 20, y: 10 }), predicate_name, &predicate)
+    expect_all(video_player.seek_last_frame(offset: { x: content_width - 20, y: 10 }), predicate_name, &predicate)
   end
 
   def jpeg_dimensions(buffer)

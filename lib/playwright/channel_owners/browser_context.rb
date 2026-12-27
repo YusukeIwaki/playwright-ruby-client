@@ -261,9 +261,9 @@ module Playwright
     end
 
     # @returns [Playwright::Page]
-    def new_page(&block)
+    def new_page(background: nil, &block)
       raise 'Please use browser.new_context' if @owner_page
-      resp = @channel.send_message_to_server('newPage')
+      resp = @channel.send_message_to_server('newPage', { background: background }.compact)
       page = ChannelOwners::Page.from(resp)
       return page unless block
 

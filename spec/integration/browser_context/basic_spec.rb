@@ -281,3 +281,18 @@ RSpec.describe 'browsercontext-basic' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-pages.spec.ts
+RSpec.describe 'browsercontext-pages' do
+  it 'BC-089 should click in a page opened in the background' do
+    with_context do |context|
+      context.new_page
+      context.new_page(background: true) do |page|
+        page.set_content(%q{<button onclick="this.textContent = 'clicked'">click me</button>})
+        button = page.get_by_role('button')
+        button.click
+        expect(button.text_content).to eq('clicked')
+      end
+    end
+  end
+end
