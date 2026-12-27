@@ -242,7 +242,8 @@ class PlaywrightApiRenderer
       if @method_with_doc.method_args.empty?
         @method_with_doc.method_name
       else
-        renderer = DocumentedArgsRenderer.new(@method_with_doc.method_args)
+        defaults = @method_with_doc.method_name.to_s == 'fulfill' ? { 'json' => '::Playwright::OMITTED_JSON' } : {}
+        renderer = DocumentedArgsRenderer.new(@method_with_doc.method_args, defaults)
         "#{@method_with_doc.method_name}(#{renderer.render_for_method_definition})"
       end
     end
@@ -330,7 +331,8 @@ class PlaywrightApiRenderer
   end
 
   class DocumentedArgsRenderer
-    def initialize(documented_args)
+    def initialize(documented_args, defaults = {})
+      @defaults = defaults
       @documented_args = documented_args
     end
 
@@ -342,7 +344,7 @@ class PlaywrightApiRenderer
         when DocumentedMethodArgs::OptionalPositionalArg
           "#{arg.name} = nil"
         when DocumentedMethodArgs::OptionalArg, DocumentedMethodArgs::OptionalKwArg
-          "#{arg.name}: nil"
+          "#{arg.name}: #{@defaults.fetch(arg.name.to_s, 'nil')}"
         when DocumentedMethodArgs::BlockArg
           "&block"
         else
