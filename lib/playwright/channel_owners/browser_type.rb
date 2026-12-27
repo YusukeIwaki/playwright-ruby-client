@@ -20,6 +20,7 @@ module Playwright
 
     def launch(options, &block)
       params = options.dup
+      params[:tracesDir] = File.expand_path(params[:tracesDir]) if params[:tracesDir]
       params[:timeout] ||= @timeout_settings.launch_timeout
       resp = @channel.send_message_to_server('launch', params.compact)
       browser = ChannelOwners::Browser.from(resp)
@@ -35,6 +36,7 @@ module Playwright
 
     def launch_persistent_context(userDataDir, **options, &block)
       params = options.dup
+      params[:tracesDir] = File.expand_path(params[:tracesDir]) if params[:tracesDir]
       prepare_browser_context_options(params)
       params['userDataDir'] = userDataDir
       params[:timeout] ||= @timeout_settings.launch_timeout

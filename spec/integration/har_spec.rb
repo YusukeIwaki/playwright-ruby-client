@@ -171,14 +171,15 @@ RSpec.describe 'HAR' do
       end
     end
 
-    it 'should record a HAR with resourcesDir', sinatra: true do
-      pending 'resourcesDir is JS only at this moment'
+    it 'HA-066 should record a HAR with resourcesDir', sinatra: true do
       Dir.mktmpdir do |dir|
         har_path = File.join(dir, 'tracing.har')
         resources_dir = File.join(dir, 'har-resources')
 
         with_context do |context|
-          context.tracing.start_har(har_path, content: 'attach', resourcesDir: resources_dir)
+          Dir.chdir(dir) do
+            context.tracing.start_har('tracing.har', content: 'attach', resourcesDir: 'har-resources')
+          end
           page = context.new_page
           page.goto("#{server_prefix}/one-style.html")
           context.tracing.stop_har
@@ -189,14 +190,14 @@ RSpec.describe 'HAR' do
         sha1 = style_entry.dig('response', 'content', '_file')
         expect(sha1).to be_truthy
 
-        resource_path = File.join(resources_dir, sha1)
+        resource_path = File.join(File.dirname(har_path), sha1)
+        expect(resource_path).to start_with(resources_dir + File::SEPARATOR)
         expect(File.exist?(resource_path)).to eq(true)
         expect(File.read(resource_path)).to include('pink')
       end
     end
 
     it 'should reject resourcesDir together with a .zip har file' do
-      pending 'resourcesDir is JS only at this moment'
       Dir.mktmpdir do |dir|
         with_context do |context|
           har_path = File.join(dir, 'tracing.har.zip')
@@ -276,6 +277,38 @@ RSpec.describe 'HAR context lifecycle', sinatra: true do
       expect(entries.first['request']['url']).to eq("#{server_prefix}/simple.json")
       expect(entries.first['request']['method']).to eq('POST')
       expect(entries.first['response']['status']).to eq(200)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
+RSpec.describe 'har' do
+  it 'records and replays a relative HAR after changing directories', sinatra: true do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        with_context(record_har_path: 'relative.har') do |context|
+          context.new_page.goto(server_empty_page)
+        end
+        expect(File.exist?('relative.har')).to be(true)
+        with_page do |page|
+          page.route_from_har('relative.har')
+          expect(page.goto(server_empty_page).status).to eq(200)
+        end
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
+RSpec.describe 'har', sinatra: true do
+  it 'resolves the HAR update path before the working directory changes' do
+    Dir.mktmpdir do |dir|
+      with_context do |context|
+        Dir.chdir(dir) { context.route_from_har('update.har', update: true, updateContent: 'embed') }
+        context.new_page.goto(server_empty_page)
+      end
+      entries = JSON.parse(File.read(File.join(dir, 'update.har'))).dig('log', 'entries')
+      expect(entries.first.dig('request', 'url')).to eq(server_empty_page)
     end
   end
 end

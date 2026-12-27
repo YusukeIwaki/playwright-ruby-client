@@ -405,3 +405,42 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
   end
 
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
+  it 'TR-015 should overwrite existing file', sinatra: true do
+    Dir.mktmpdir do |dir|
+      with_context do |context|
+        page = context.new_page
+        trace = File.join(dir, 'trace.zip')
+        context.tracing.start(snapshots: true)
+        page.goto(server_empty_page)
+        context.tracing.stop(path: trace)
+        first = File.binread(trace)
+        context.tracing.start(snapshots: true)
+        page.goto("#{server_prefix}/one-style.html")
+        Dir.chdir(dir) { context.tracing.stop(path: 'trace.zip') }
+        expect(File.binread(trace)).not_to eq(first)
+        expect(File.binread(trace, 2)).to eq('PK')
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
+  it 'resolves tracesDir when launching a persistent context', sinatra: true do
+    skip if remote?
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        browser_type.launch_persistent_context('', tracesDir: 'traces') do |context|
+          context.tracing.start(name: 'persistent', snapshots: true)
+          context.new_page.goto(server_empty_page)
+          context.tracing.stop(path: 'trace.zip')
+        end
+      end
+      expect(File.exist?(File.join(dir, 'traces', 'persistent.trace'))).to be(true)
+      expect(File.binread(File.join(dir, 'trace.zip'), 2)).to eq('PK')
+    end
+  end
+end
