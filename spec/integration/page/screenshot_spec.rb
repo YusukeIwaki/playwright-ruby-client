@@ -1,4 +1,5 @@
 require 'spec_helper'
+require 'chunky_png'
 require 'base64'
 
 RSpec.describe 'screenshot' do
@@ -432,6 +433,22 @@ RSpec.describe 'screenshot' do
         expect(screenshot2).to eq(screenshot1)
         expect(page.evaluate("() => window['__TRANSITION_END']")).to eq(true)
       end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-screenshot.spec.ts
+RSpec.describe 'page-screenshot' do
+  it 'SS-097 should take fullPage screenshots of SVG documents', sinatra: true do
+    sinatra.get('/full-page.svg') do
+      content_type 'image/svg+xml'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="orange"/></svg>'
+    end
+    with_page(viewport: { width: 500, height: 500 }) do |page|
+      page.goto("#{server_prefix}/full-page.svg")
+      image = ChunkyPNG::Image.from_blob(page.screenshot(fullPage: true))
+      expect([image.width, image.height]).to eq([800, 1000])
+      expect(image[799, 999]).to eq(ChunkyPNG::Color.rgba(255, 165, 0, 255))
     end
   end
 end
