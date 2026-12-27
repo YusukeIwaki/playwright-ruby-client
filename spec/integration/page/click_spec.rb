@@ -101,3 +101,27 @@ RSpec.describe 'page-click' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-click.spec.ts
+RSpec.describe 'page-click' do
+  it 'CL-123 should click an inline element when its first child is visually hidden', sinatra: true do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <style>
+        i {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+        </style>
+        <p style="line-height: 27px">
+          Before <span onclick='window.CLICKED = 42;'><i>woof</i><b>doggo</b></span> after
+        </p>
+      HTML
+      page.click('span')
+      expect(page.evaluate('CLICKED')).to eq(42)
+    end
+  end
+end
