@@ -2,6 +2,7 @@
 
 require 'json'
 require 'rbconfig'
+require 'socket'
 require "stringio"
 
 module Playwright
@@ -44,12 +45,22 @@ module Playwright
       Thread.handle_interrupt(Object => :never) do
         @mutex.synchronize { @stdin.write(frame) } # write UTF-8 in binary mode as byte stream
       end
-    rescue Errno::EPIPE, IOError
+    rescue Errno::EPIPE, Errno::ECONNRESET, Errno::ENOTCONN, IOError
       raise AlreadyDisconnectedError.new('send_message failed')
     end
 
     # Terminate playwright-cli driver.
+    #
+    # The driver exits when its stdin reaches EOF. A process forked while the driver is
+    # running holds a copy of our end of that stdin, so closing ours is not enough.
+    # `close_write` shuts the socket down for every copy, so a forked process must not
+    # call it: that would stop the driver of the process that started it.
     def stop
+      begin
+        @stdin.close_write if @pid == Process.pid
+      rescue IOError
+        # Already closed by an earlier call, or by another thread that is stopping the driver.
+      end
       [@stdin, @stdout, @stderr].each { |io| io.close unless io.closed? }
       @thread&.join
     end
@@ -58,6 +69,7 @@ module Playwright
     #
     # @note This method blocks until playwright-cli exited. Consider using Thread or Future.
     def async_run
+      @pid = Process.pid
       @stdin, @stdout, @stderr, @thread = run_driver
       @stdin.binmode  # Ensure Strings are written 1:1 without encoding conversion, necessary for integer values
 
@@ -67,9 +79,11 @@ module Playwright
 
     private
 
-    # Same as Open3.popen3.
+    # Same as Open3.popen3, except that stdin is a socket where Ruby can fork. See #stop.
     def run_driver
-      driver_stdin, stdin = IO.pipe
+      driver_stdin, stdin = Process.respond_to?(:fork) ? UNIXSocket.pair : IO.pipe
+      # As large as a pipe's buffer. macOS defaults to 8 KB, which slows large messages.
+      stdin.setsockopt(:SOCKET, :SNDBUF, 65_536) if stdin.is_a?(BasicSocket)
       stdout, driver_stdout = IO.pipe
       stderr, driver_stderr = IO.pipe
       options = { in: driver_stdin, out: driver_stdout, err: driver_stderr }
