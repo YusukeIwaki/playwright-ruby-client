@@ -91,7 +91,7 @@ For best results, install the clock before navigating the page and set it to a t
 ```ruby
 # Initialize clock with some time before the test time and let the page load
 # naturally. `Date.now` will progress as the timers fire.
-page.clock.install(Time.parse("2024-12-10T08:00:00Z"))
+page.clock.install(time: Time.parse("2024-12-10T08:00:00Z"))
 page.goto("http://localhost:3333")
 page.clock.pause_at(Time.parse("2024-12-10T10:00:00Z"))
 ```
