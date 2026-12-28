@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/global-fetch.spec.ts
 require 'socket'
 require 'openssl'
 
@@ -59,7 +60,7 @@ RSpec.describe 'APIResponse#server_addr / #security_details', sinatra: true do
     expect(timing['responseEnd']).to be >= timing['responseStart']
   end
 
-  it 'should return server address from response' do
+  it 'FE-020 should return server address from response' do
     with_context do |context|
       # The second request reuses the keep-alive socket and should report the address as well.
       2.times do
@@ -68,6 +69,27 @@ RSpec.describe 'APIResponse#server_addr / #security_details', sinatra: true do
         expect(addr['ipAddress']).to match(/\A(127\.0\.0\.1|::1)\z/)
         expect(addr['port']).to eq(server_port)
       end
+
+      # Keep the server socket open beyond the advertised idle timeout.
+      TCPServer.open('127.0.0.1', 0) do |server|
+        idle = Thread.new do
+          socket = server.accept
+          begin
+            while (line = socket.gets)
+              break if line == "\r\n"
+            end
+            socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\nKeep-Alive: timeout=2\r\n\r\nok")
+            socket.eof?
+          ensure
+            socket.close
+          end
+        end
+        context.request.get("http://127.0.0.1:#{server.addr[1]}/idle")
+        expect(Timeout.timeout(7) { idle.value }).to be(true)
+      ensure
+        idle&.kill
+      end
+      expect(context.request.get(server_empty_page).server_addr).to match('ipAddress' => kind_of(String), 'port' => server_port)
     end
   end
 

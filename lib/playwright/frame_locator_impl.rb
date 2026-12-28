@@ -34,6 +34,11 @@ module Playwright
       hasNot: nil,
       hasNotText: nil,
       hasText: nil)
+      if selector.is_a?(LocatorImpl)
+        raise ArgumentError, 'Locators must belong to the same frame.' unless selector.instance_variable_get(:@frame) == @frame
+
+        selector = selector.instance_variable_get(:@selector)
+      end
       LocatorImpl.new(
         frame: @frame,
         selector: child_selector(selector),

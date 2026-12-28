@@ -230,7 +230,8 @@ module Playwright
       end
 
       def set_input_files(files, noWaitAfter: nil, timeout: nil)
-        frame = owner_frame
+        result = @channel.send_internal_message('ownerFrame')
+        frame = ChannelOwners::Frame.from_nullable(result['frame'])
         unless frame
           raise 'Cannot set input files to detached element'
         end

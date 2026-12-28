@@ -26,6 +26,7 @@ def connect(
       endpoint,
       exposeNetwork: nil,
       headers: nil,
+      launchOptions: nil,
       slowMo: nil,
       timeout: nil,
       &block)
@@ -167,6 +168,7 @@ def launch_persistent_context(
       isMobile: nil,
       javaScriptEnabled: nil,
       locale: nil,
+      locateOnlyVisible: nil,
       noViewport: nil,
       offline: nil,
       permissions: nil,

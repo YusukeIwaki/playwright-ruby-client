@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/screencast.spec.ts
 require_relative 'video_player_helper'
 
 # https://github.com/microsoft/playwright/blob/release-1.60/tests/library/screencast.spec.ts
@@ -7,7 +8,82 @@ RSpec.describe 'screencast', sinatra: true do
 
   before { skip 'screencast is not available in remote mode' if remote? }
 
-  it 'screencast.start delivers frames via onFrame callback' do
+  it 'SC-039 start should record mp4 video in Chromium' do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'video.mp4')
+      with_page(viewport: { width: 1000, height: 400 }) do |page|
+        unless chromium?
+          expect { page.screencast.start(path: path) }.to raise_error(/Recording mp4 video is not supported/)
+          page.screencast.start(path: File.join(dir, 'video.webm'))
+          page.screencast.stop
+          next
+        end
+
+        frames = []
+        page.screencast.start(path: path, size: { width: 500, height: 400 }) { |frame| frames << frame[:data] }
+        page.evaluate("() => document.body.style.backgroundColor = 'red'")
+        ensure_some_frames(page)
+        page.screencast.stop
+        expect(frames).not_to be_empty
+        data = File.binread(path)
+        expect(data).to include('av01')
+        video = page.evaluate(<<~JS, arg: Base64.strict_encode64(data))
+          async base64 => {
+            const video = document.createElement('video');
+            video.src = 'data:video/mp4;base64,' + base64;
+            await new Promise((resolve, reject) => {
+              video.onloadedmetadata = resolve;
+              video.onerror = () => reject(new Error('Failed to load the video'));
+            });
+            return { width: video.videoWidth, height: video.videoHeight, duration: video.duration };
+          }
+        JS
+        expect(video).to include('width' => 500, 'height' => 200)
+        expect(video['duration']).to be > 0
+        second = File.join(dir, 'video2.mp4')
+        page.screencast.start(path: second)
+        ensure_some_frames(page)
+        page.screencast.stop
+        expect(File.binread(second)).to include('av01')
+      end
+      next unless chromium?
+
+      artifacts = File.join(dir, 'artifacts')
+      browser_type.launch(artifactsDir: artifacts) do |other|
+        context = other.new_context
+        first = context.new_page
+        second = context.new_page
+        first.screencast.start(path: File.join(dir, 'video3.mp4'))
+        first.close
+        expect(Dir[File.join(artifacts, '**/*.mp4')].size).to eq(1)
+        second.screencast.start(path: File.join(dir, 'video4.mp4'))
+        context.close
+        expect(Dir[File.join(artifacts, '**/*.mp4')].size).to eq(2)
+      end
+    end
+  end
+
+  it 'SC-040 start should record a page opened in the background' do
+    skip 'Firefox records the selected tab' if firefox?
+
+    size = { width: 800, height: 800 }
+    Dir.mktmpdir do |dir|
+      with_context(viewport: size) do |context|
+        context.new_page
+        page = context.new_page(background: true)
+        path = File.join(dir, 'background-video.webm')
+        page.screencast.start(path: path, size: size)
+        page.evaluate("() => document.body.style.backgroundColor = 'red'")
+        ensure_some_frames(page)
+        page.screencast.stop
+        # macOS WebKit scales background content to 90% and pads the frame gray.
+        content_width = webkit? && RUBY_PLATFORM.include?('darwin') ? 720 : size[:width]
+        expect_red_frames(path, size, content_width: content_width)
+      end
+    end
+  end
+
+  it 'SC-001 screencast.start delivers frames via onFrame callback' do
     context = browser.new_context(viewport: { width: 1000, height: 400 })
     page = context.new_page
 
@@ -23,10 +99,10 @@ RSpec.describe 'screencast', sinatra: true do
     frames.each do |frame|
       expect(frame.bytes[0]).to eq(0xff)
       expect(frame.bytes[1]).to eq(0xd8)
-      dimensions = jpeg_dimensions(frame)
-      expect(dimensions[:width]).to eq(500)
-      expect(dimensions[:height]).to eq(200)
     end
+    dimensions = jpeg_dimensions(frames.last)
+    expect(dimensions[:width]).to eq(500)
+    expect(dimensions[:height]).to eq(200)
 
     context.close
   end

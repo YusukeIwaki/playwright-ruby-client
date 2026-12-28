@@ -1,6 +1,9 @@
 require 'base64'
 
 module Playwright
+  # Explicit nil is a JSON null response, distinct from omitting the keyword.
+  OMITTED_JSON = Object.new.freeze
+
   define_channel_owner :Route do
     private def set_handling_future(future)
       @handling_future = future
@@ -30,7 +33,7 @@ module Playwright
           body: nil,
           contentType: nil,
           headers: nil,
-          json: nil,
+          json: OMITTED_JSON,
           path: nil,
           status: nil,
           response: nil)
@@ -39,7 +42,8 @@ module Playwright
         option_headers = headers
         option_body = body
 
-        if json
+        has_json = !json.equal?(OMITTED_JSON)
+        if has_json
           raise ArgumentError.new('Can specify either body or json parameters') if body
           option_body = JSON.generate(json)
         end
@@ -50,7 +54,7 @@ module Playwright
           option_status ||= response.status
           option_headers ||= response.headers
 
-          if !body && !path && response.is_a?(APIResponseImpl)
+          if !option_body && !path && response.is_a?(APIResponseImpl)
             if response.send(:_request).send(:same_connection?, self)
               params[:fetchResponseUid] = response.send(:fetch_uid)
             else
@@ -68,11 +72,12 @@ module Playwright
             nil
           end
 
-        param_headers = option_headers || {}
+        param_headers = {}
+        (option_headers || {}).each { |key, value| param_headers[key.to_s.downcase] = value }
         if contentType
           param_headers['content-type'] = contentType
-        elsif json
-          param_headers['content-type'] = 'application/json'
+        elsif has_json
+          param_headers['content-type'] ||= 'application/json'
         elsif path
           param_headers['content-type'] = mime_type_for(path)
         end

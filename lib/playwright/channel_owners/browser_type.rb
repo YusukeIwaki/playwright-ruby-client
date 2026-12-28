@@ -20,6 +20,7 @@ module Playwright
 
     def launch(options, &block)
       params = options.dup
+      params[:tracesDir] = File.expand_path(params[:tracesDir]) if params[:tracesDir]
       params[:timeout] ||= @timeout_settings.launch_timeout
       resp = @channel.send_message_to_server('launch', params.compact)
       browser = ChannelOwners::Browser.from(resp)
@@ -35,6 +36,7 @@ module Playwright
 
     def launch_persistent_context(userDataDir, **options, &block)
       params = options.dup
+      params[:tracesDir] = File.expand_path(params[:tracesDir]) if params[:tracesDir]
       prepare_browser_context_options(params)
       params['userDataDir'] = userDataDir
       params[:timeout] ||= @timeout_settings.launch_timeout
@@ -61,10 +63,21 @@ module Playwright
       end
     end
 
-    def connect(endpoint, exposeNetwork: nil, headers: nil, slowMo: nil, timeout: nil, &block)
+    def connect(endpoint, exposeNetwork: nil, headers: nil, launchOptions: nil, slowMo: nil, timeout: nil, &block)
+      defaults = { 'x-playwright-browser' => name }
+      if launchOptions
+        options = launchOptions.transform_keys(&:to_s)
+        ignored = options.delete('ignoreDefaultArgs')
+        options['ignoreAllDefaultArgs'] = ignored == true
+        options['ignoreDefaultArgs'] = ignored if ignored.is_a?(Array)
+        if options['env'].is_a?(Hash)
+          options['env'] = options['env'].map { |key, value| { name: key, value: value.to_s } }
+        end
+        defaults['x-playwright-launch-options'] = JSON.generate(options, ascii_only: true)
+      end
       params = {
         endpoint: endpoint,
-        headers: { 'x-playwright-browser' => name }.merge(headers || {}),
+        headers: defaults.merge(headers || {}),
         exposeNetwork: exposeNetwork,
         slowMo: slowMo,
         timeout: @timeout_settings.timeout(timeout),
@@ -109,6 +122,7 @@ module Playwright
         params[:headers] = HttpHeaders.new(headers).as_serialized
       end
 
+      update_with_playwright_selectors_options(params)
       result = @channel.send_message_to_server_result('connectOverCDP', params)
       browser = ChannelOwners::Browser.from(result['browser'])
       browser.send(:connect_to_browser_type, self, nil)

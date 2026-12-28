@@ -1,4 +1,5 @@
 require 'spec_helper'
+require 'chunky_png'
 require 'base64'
 
 RSpec.describe 'screenshot' do
@@ -432,6 +433,47 @@ RSpec.describe 'screenshot' do
         expect(screenshot2).to eq(screenshot1)
         expect(page.evaluate("() => window['__TRANSITION_END']")).to eq(true)
       end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-screenshot.spec.ts
+RSpec.describe 'page-screenshot' do
+  it 'SS-097 should take fullPage screenshots of SVG documents', sinatra: true do
+    sinatra.get('/full-page.svg') do
+      content_type 'image/svg+xml'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="orange"/></svg>'
+    end
+    with_page(viewport: { width: 500, height: 500 }) do |page|
+      page.goto("#{server_prefix}/full-page.svg")
+      image = ChunkyPNG::Image.from_blob(page.screenshot(fullPage: true))
+      expect([image.width, image.height]).to eq([800, 1000])
+      expect(image[799, 999]).to eq(ChunkyPNG::Color.rgba(255, 165, 0, 255))
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-screenshot.spec.ts
+RSpec.describe 'page-screenshot' do
+  it 'SS-098 should preserve scroll animation progress during screenshots' do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <style>
+          @keyframes reveal { from { opacity: 0 } to { opacity: 1 } }
+          body { timeline-scope: --progress; }
+          #scroller { width: 100px; overflow-x: auto; scroll-timeline: --progress x; }
+          #content { width: 200px; height: 20px; }
+          #indicator { width: 40px; height: 40px; background: red;
+            animation: reveal linear both; animation-timeline: --progress; }
+        </style>
+        <div id="scroller"><div id="content"></div></div>
+        <div id="indicator"></div>
+      HTML
+      page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+      expected = page.screenshot(animations: 'allow')
+      actual = page.screenshot(animations: 'disabled')
+      expect(ChunkyPNG::Image.from_blob(actual)).to eq(ChunkyPNG::Image.from_blob(expected))
+      expect(page.screenshot(animations: 'allow')).to eq(expected)
     end
   end
 end

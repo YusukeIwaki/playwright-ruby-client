@@ -661,6 +661,8 @@ def get_by_label(text, exact: nil)
 
 Allows locating input elements by the text of the associated `<label>` or `aria-labelledby` element, or by the `aria-label` attribute.
 
+Associated `<label>` elements are also supported for form-associated custom elements.
+
 **Usage**
 
 For example, this method will find inputs by label "Username" and "Password" in the following DOM:
@@ -1584,6 +1586,17 @@ def aria_snapshot(boxes: nil, depth: nil, mode: nil, timeout: nil)
 
 Captures the aria snapshot of the page. Read more about [aria snapshots](https://playwright.dev/python/docs/aria-snapshots).
 
+## aria_snapshot_json
+
+```
+def aria_snapshot_json(boxes: nil, depth: nil, mode: nil, timeout: nil)
+```
+
+
+Captures the aria snapshot of the page as a free form JSON object.
+Returns the same tree as [Page#aria_snapshot](./page#aria_snapshot), serialized as a JSON value instead of YAML markup.
+See [Locator#aria_snapshot_json](./locator#aria_snapshot_json) for the details of the format.
+
 ## tap_point
 
 ```
@@ -1761,7 +1774,7 @@ value. Will throw an error if the page is closed before the event is fired. Retu
 
 ```ruby
 frame = page.expect_event("framenavigated") do
-  page.get_by_role("button")
+  page.get_by_role("button").click
 end
 ```
 

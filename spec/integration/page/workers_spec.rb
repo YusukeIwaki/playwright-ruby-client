@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
 
 RSpec.describe 'Page#workers' do
   it 'Page.workers', sinatra: true do
@@ -15,7 +16,7 @@ RSpec.describe 'Page#workers' do
     end
   end
 
-  it 'should emit created and destroyed events' do
+  it 'WO-002 should emit created and destroyed events' do
     with_page do |page|
       worker_obj = nil
       worker = page.expect_worker do
@@ -26,7 +27,7 @@ RSpec.describe 'Page#workers' do
       worker.once('close', ->(w) { worker_destroyed_promise.fulfill(w) })
       page.evaluate('workerObj => workerObj.terminate()', arg: worker_obj)
       expect(worker_destroyed_promise.value!).to eq(worker)
-      expect { worker_this.get_property('self') }.to raise_error(/Worker was closed|Target page, context or browser has been closed/)
+      expect { worker_this.get_property('self') }.to raise_error(/Target page, context or browser has been closed/)
     end
   end
 
@@ -194,6 +195,98 @@ RSpec.describe 'Page#workers' do
       end
       expect(response.url).to eq(url)
       expect(response.ok).to eq(true)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-003 should reject in-flight evaluate and emit close when page closes', sinatra: true do
+    with_context do |context|
+      page = context.new_page
+      page.goto(server_empty_page)
+      worker = page.expect_worker do
+        page.evaluate("() => new Worker(URL.createObjectURL(new Blob(['1'], { type: 'application/javascript' })))")
+      end
+      closed = Concurrent::Promises.resolvable_future
+      worker.once('close', ->(value) { closed.fulfill(value) })
+      evaluation = nil
+      worker.expect_event('console') do
+        evaluation = Concurrent::Promises.future do
+          worker.evaluate("() => { console.log('started'); return new Promise(() => {}); }")
+        end
+      end
+      page.close
+      expect { evaluation.value! }.to raise_error(/Target page, context or browser has been closed|Execution context was destroyed/)
+      expect(closed.value!).to eq(worker)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-005 should have timestamp on worker console messages' do
+    with_page do |page|
+      before = (Time.now.to_f * 1000).floor - 10
+      message = page.expect_console_message do
+        page.evaluate(%q{() => new Worker(URL.createObjectURL(new Blob(['console.log("ts")'], { type: 'application/javascript' })))})
+      end
+      after = (Time.now.to_f * 1000).floor + 10
+      expect(message.text).to eq('ts')
+      expect(message.timestamp).to be_between(before, after)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-022 should support offline', sinatra: true do
+    skip 'Offline dedicated workers are only supported in Chromium' unless chromium?
+    with_page do |page|
+      worker = page.expect_worker { page.goto("#{server_prefix}/worker/worker.html") }
+      page.context.set_offline(true)
+      Timeout.timeout(5) { sleep 0.05 while worker.evaluate('navigator.onLine') }
+      expect(worker.evaluate("() => fetch('/one-style.css').catch(() => 'error')")).to eq('error')
+      page.context.set_offline(false)
+      Timeout.timeout(5) { sleep 0.05 until worker.evaluate('navigator.onLine') }
+      expect(worker.evaluate("() => fetch('/one-style.css').then(r => r.status, () => 'error')")).to eq(200)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
+RSpec.describe 'workers' do
+  it 'WO-032 should run a shared worker after redirected dedicated workers', sinatra: true do
+    scripts = {
+      'classic' => "importScripts('helper.js'); postMessage(self.value);",
+      'module' => "import { value } from './helper.js'; postMessage(value);",
+      'shared' => "importScripts('helper.js'); onconnect = event => event.ports[0].postMessage(self.value);",
+    }
+    scripts.each do |name, script|
+      sinatra.get("/#{name}/worker.js") { redirect "/#{name}/v2/worker.js" }
+      sinatra.get("/#{name}/v2/helper.js") do
+        content_type 'text/javascript'
+        name == 'module' ? "export const value = 'v2';" : "self.value = 'v2';"
+      end
+      sinatra.get("/#{name}/v2/worker.js") do
+        content_type 'text/javascript'
+        script
+      end
+    end
+    with_page do |page|
+      page.goto(server_empty_page)
+      scripts.each_key do |name|
+        value = page.evaluate(<<~JS, arg: name)
+          name => new Promise((resolve, reject) => {
+            const url = '/' + name + '/worker.js';
+            const worker = name === 'shared' ? new SharedWorker(url) : new Worker(url, { type: name === 'module' ? 'module' : 'classic' });
+            worker.onerror = event => reject(new Error(event.message));
+            const port = worker instanceof SharedWorker ? worker.port : worker;
+            port.onmessage = event => resolve(event.data);
+          })
+        JS
+        expect(value).to eq('v2')
+      end
     end
   end
 end

@@ -24,7 +24,14 @@ module Playwright
       params[:fps] = fps unless fps.nil?
       params[:sendFrames] = true if on_frame
 
-      result = @page.send(:channel).send_message_to_server_result('screencastStart', params)
+      params[:format] = 'mp4' if path && path.to_s.match?(/\.mp4\z/i)
+      begin
+        result = @page.send(:channel).send_message_to_server_result('screencastStart', params)
+      rescue StandardError
+        @started = false
+        @on_frame = nil
+        raise
+      end
       if result.is_a?(Hash) && result['artifact']
         @artifact = ChannelOwners::Artifact.from(result['artifact'])
         @save_path = path

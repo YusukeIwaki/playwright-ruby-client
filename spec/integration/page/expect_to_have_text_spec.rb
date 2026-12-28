@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/expect-to-have-text.spec.ts
 require 'playwright/test'
 
 RSpec.describe 'toHaveText' do
@@ -17,6 +18,19 @@ RSpec.describe 'toHaveText' do
         expect(locator).to contain_text('EXT', ignoreCase: true)
         # Should support falsy ignoreCase.
         expect(locator).not_to contain_text('TEXT', ignoreCase: false)
+      end
+    end
+
+    it 'EX-329 should preserve received text when negated normalized matches fail' do
+      with_page do |page|
+        page.set_content('<div id=node>Text   content</div>')
+        locator = page.locator('#node')
+        expect {
+          expect(locator).not_to have_text('Text content', timeout: 1000)
+        }.to raise_error(RSpec::Expectations::ExpectationNotMetError, /Actual value Text   content *$/)
+        expect {
+          expect(locator).not_to contain_text('text', ignoreCase: true, timeout: 1000)
+        }.to raise_error(RSpec::Expectations::ExpectationNotMetError, /Actual value Text   content *$/)
       end
     end
 

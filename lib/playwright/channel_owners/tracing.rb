@@ -83,6 +83,7 @@ module Playwright
         return
       end
 
+      file_path = File.expand_path(file_path)
       is_local = !@connection.remote?
       if is_local
         unless local_utils
@@ -159,6 +160,8 @@ module Playwright
     end
 
     private def record_into_har(har, page, url:, update_content:, update_mode:, resources_dir: nil)
+      har = File.expand_path(har)
+      resources_dir = File.expand_path(resources_dir) if resources_dir
       options = {
         content: update_content || 'attach',
         mode: update_mode || 'minimal',

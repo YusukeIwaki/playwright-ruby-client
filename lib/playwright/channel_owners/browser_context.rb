@@ -189,7 +189,19 @@ module Playwright
       if (page = message.page)
         page.emit(Events::Page::Console, message)
       end
+      if worker && @service_workers.include?(worker)
+        scope = service_worker_scope(worker)
+        @pages.each do |candidate|
+          candidate.emit(Events::Page::Console, message) if scope && candidate.url.start_with?(scope)
+        end
+      end
       emit(Events::BrowserContext::Console, message)
+    end
+
+    private def service_worker_scope(worker)
+      URI.join(worker.url, '.').to_s
+    rescue URI::Error
+      nil
     end
 
     private def on_dialog(dialog)
@@ -240,7 +252,8 @@ module Playwright
     end
 
     def new_cdp_session(page)
-      resp = @channel.send_message_to_server('newCDPSession', page: page.channel)
+      target = page.is_a?(ChannelOwners::Frame) ? { frame: page.channel } : { page: page.channel }
+      resp = @channel.send_message_to_server('newCDPSession', **target)
       ChannelOwners::CDPSession.from(resp)
     end
 
@@ -252,14 +265,18 @@ module Playwright
       @timeout_settings.default_timeout = timeout
     end
 
+    def locate_only_visible?
+      @options && (@options[:locateOnlyVisible] || @options['locateOnlyVisible'])
+    end
+
     def pages
       @pages.to_a
     end
 
     # @returns [Playwright::Page]
-    def new_page(&block)
+    def new_page(background: nil, &block)
       raise 'Please use browser.new_context' if @owner_page
-      resp = @channel.send_message_to_server('newPage')
+      resp = @channel.send_message_to_server('newPage', { background: background }.compact)
       page = ChannelOwners::Page.from(resp)
       return page unless block
 
@@ -268,6 +285,12 @@ module Playwright
       ensure
         page.close
       end
+    end
+
+    def set_http_credentials(httpCredentials)
+      params = { httpCredentials: prepare_http_credentials(httpCredentials) }.compact
+      @channel.send_message_to_server('setHTTPCredentials', params)
+      nil
     end
 
     def cookies(urls: nil)

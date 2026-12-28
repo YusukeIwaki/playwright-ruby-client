@@ -30,7 +30,8 @@ module Playwright
     # @param message [Hash]
     def send_message(message)
       debug_send_message(message) if @debug
-      msg = JSON.dump(message)
+      # Protocol arguments can exceed the 100-level default in json 3.
+      msg = JSON.generate(message, max_nesting: false)
 
       @ws.send_text(msg)
     rescue Errno::EPIPE, IOError

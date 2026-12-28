@@ -222,3 +222,77 @@ RSpec.describe Playwright::BrowserContext do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-basic.spec.ts
+RSpec.describe 'browsercontext-basic' do
+  it 'BC-084 should locate only visible elements when configured' do
+    content = <<~HTML
+      <section hidden><button data-testid="save">Save</button></section>
+      <section style="display: contents">
+        <button data-testid="save" onclick="this.textContent = 'Saved'">Save<span hidden>marker</span></button>
+      </section>
+      <iframe srcdoc="<button hidden>Save</button><button>Save</button>"></iframe>
+    HTML
+    with_page do |page|
+      page.set_content(content)
+      expect(page.get_by_test_id('save').count).to eq(2)
+      expect { page.get_by_test_id('save').click }.to raise_error(/strict mode violation/)
+    end
+
+    with_context(locateOnlyVisible: true) do |context|
+      page = context.new_page
+      page.set_content(content)
+      save = page.get_by_test_id('save')
+      expect(save.count).to eq(1)
+      expect(save.all_text_contents).to eq(['Savemarker'])
+      expect(save.all.first.text_content).to eq('Savemarker')
+      expect(save.first.text_content).to eq('Savemarker')
+      expect(save.last.text_content).to eq('Savemarker')
+      expect(save.visible.first.count).to eq(1)
+      expect(page.locator('section').first.get_by_test_id('save').count).to eq(1)
+      expect(page.locator('body').filter(has: save.first.get_by_text('marker')).count).to eq(1)
+      expect(page.locator('button >> nth=0').text_content).to eq('Savemarker')
+      expect(page.locator('section').get_by_test_id('save').count).to eq(1)
+      expect(page.locator('section').locator(save).count).to eq(1)
+      expect(save.filter(has: page.get_by_text('marker')).count).to eq(1)
+      expect(save.and(page.locator('button')).or(page.locator('missing')).count).to eq(1)
+      expect(save.describe('save button').text_content).to eq('Savemarker')
+      save.click
+      expect(save.text_content).to eq('Saved')
+      expect(page.frame_locator('iframe').get_by_text('Save').count).to eq(1)
+      expect(page.frame_locator('iframe').first.get_by_text('Save').first.count).to eq(1)
+      expect(page.locator('iframe').content_frame.locator(page.get_by_text('Save')).count).to eq(1)
+      expect(page.locator('section[hidden]').hidden?).to be(true)
+      page.locator('section[hidden]').wait_for(state: 'hidden')
+      expect(page.query_selector_all('button').size).to eq(2)
+      hidden = save.filter(visible: false)
+      expect(hidden.count).to eq(1)
+      expect(hidden.first.count).to eq(1)
+      expect(hidden.describe('hidden save').first.count).to eq(1)
+
+      page.set_content('<input type="file" hidden>')
+      input = page.locator('input').filter(visible: false)
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, 'file.txt')
+        File.write(file, 'contents')
+        input.set_input_files(file)
+      end
+      expect(input.evaluate('input => input.files[0].name')).to eq('file.txt')
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-pages.spec.ts
+RSpec.describe 'browsercontext-pages' do
+  it 'BC-089 should click in a page opened in the background' do
+    with_context do |context|
+      context.new_page
+      context.new_page(background: true) do |page|
+        page.set_content(%q{<button onclick="this.textContent = 'clicked'">click me</button>})
+        button = page.get_by_role('button')
+        button.click
+        expect(button.text_content).to eq('clicked')
+      end
+    end
+  end
+end

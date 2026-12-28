@@ -13,12 +13,12 @@ module ExampleCodes
   end
 
   # APIRequestContext
-  def example_8b05a1e391492122df853bef56d8d3680ea0911e5ff2afd7e442ce0b1a3a4e10(playwright:)
+  def example_889d5ddde7fe7a15ad95fd778cd0cda338024e7707a973750d699a68ef91865b(playwright:)
     playwright.chromium.launch do |browser|
       # This will launch a new browser, create a context and page. When making HTTP
       # requests with the internal APIRequestContext (e.g. `context.request` or `page.request`)
-      # it will automatically set the cookies to the browser page and vise versa.
-      context = browser.new_context(base_url: 'https://api.github,com')
+      # it will automatically set the cookies to the browser page and vice versa.
+      context = browser.new_context(baseURL: 'https://api.github.com')
       api_request_context = context.request
 
 
@@ -274,7 +274,7 @@ module ExampleCodes
   end
 
   # BrowserContext#route
-  def example_aa8a83c2ddd0d9a327cfce8528c61f52cb5d6ec0f0258e03d73fad5481f15360(browser:)
+  def example_8960b63fddf2f91a59466fbbb931e127f239ef824e533be16b9870fc3ff6ed17(browser:)
     context = browser.new_context
     page = context.new_page
     context.route(/\.(png|jpg)$/, ->(route, request) { route.abort })
@@ -964,6 +964,11 @@ module ExampleCodes
     page.get_by_role("link").aria_snapshot
   end
 
+  # Locator#aria_snapshot_json
+  def example_63885c95cb44fa977ac2f57d8ea7157a5ea31af6c2ead890058e642b4ba91ac5(page:)
+    page.get_by_role("list").aria_snapshot_json
+  end
+
   # Locator#bounding_box
   def example_09bf5cd40405b9e5cd84333743b6ef919d0714bb4da78c86404789d26ff196ae(page:)
     element = page.get_by_role("button")
@@ -1080,7 +1085,7 @@ module ExampleCodes
   end
 
   # Locator#evaluate
-  def example_397d9396d0ac4796aa46eec83d1527a664de97335868540229391d545cf6d9d7(page:)
+  def example_37311402387183d89608d6190c2be7e0e33e0e4294ac0538027e63e63f1e3ea8(page:)
     page.get_by_test_id("myId").evaluate("(element, [x, y]) => element.textContent + ' ' + x * y", arg: [7, 8]) # => "myId text 56"
   end
 
@@ -1369,7 +1374,7 @@ module ExampleCodes
   end
 
   # LocatorAssertions#to_contain_class
-  def example_d4669942897f42b24d218b847e98fc5490f69a52e6c72d278a2781bcba67245f(page:)
+  def example_6ea86a0411f6b1c9522b9a39447caddc64f82bbe0ef776651ffb9536b1b41f78(page:)
     locator = page.locator(".list > .component")
     expect(locator).to contain_class(["inactive", "active", "inactive"])
   end
@@ -1825,9 +1830,9 @@ module ExampleCodes
   end
 
   # Page#expect_event
-  def example_37a07ca53382af80ed79aeaa2d65e450d4a8f6ee9753eb3c22ae2125d9cf83c8(page:)
+  def example_c17795768b798b884cf5e1c64576bcdd0a8c587c4699140284301983fdc99b91(page:)
     frame = page.expect_event("framenavigated") do
-      page.get_by_role("button")
+      page.get_by_role("button").click
     end
   end
 

@@ -5,7 +5,7 @@ module Playwright
     # @param not_found_action [String] 'abort' or 'fallback'
     # @param url_match [String||Regexp|nil]
     def self.create(local_utils, file, not_found_action, url_match: nil)
-      har_id = local_utils.har_open(file)
+      har_id = local_utils.har_open(File.expand_path(file))
 
       new(
         local_utils: local_utils,

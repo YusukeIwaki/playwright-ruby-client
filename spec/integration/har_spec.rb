@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
 require 'open3'
 require 'tmpdir'
 
@@ -13,6 +14,24 @@ RSpec.describe 'HAR' do
     raise "failed to read har archive:\n#{stderr}" unless status.success?
 
     { 'har.har' => content }
+  end
+
+  it 'HA-003 should have pages' do
+    log = with_page_with_har do |page|
+      page.goto('data:text/html,<title>Hello</title>')
+      page.wait_for_load_state(state: 'domcontentloaded')
+      other = page.context.new_page
+      other.expect_event('dialog') do
+        other.goto('data:text/html,<body onload="alert(1)">', waitUntil: 'commit')
+      end
+    end
+    expect(log['pages'].size).to eq(2)
+    entry = log['pages'].first
+    expect(entry['id']).to be_truthy
+    expect(entry['title']).to eq('Hello')
+    expect(Time.iso8601(entry['startedDateTime'])).to be > Time.now - 3600
+    expect(entry['pageTimings']['onContentLoad']).to be > 0
+    expect(entry['pageTimings']['onLoad']).to be > 0
   end
 
   def with_page_with_har(**options, &block)
@@ -152,14 +171,15 @@ RSpec.describe 'HAR' do
       end
     end
 
-    it 'should record a HAR with resourcesDir', sinatra: true do
-      pending 'resourcesDir is JS only at this moment'
+    it 'HA-066 should record a HAR with resourcesDir', sinatra: true do
       Dir.mktmpdir do |dir|
         har_path = File.join(dir, 'tracing.har')
         resources_dir = File.join(dir, 'har-resources')
 
         with_context do |context|
-          context.tracing.start_har(har_path, content: 'attach', resourcesDir: resources_dir)
+          Dir.chdir(dir) do
+            context.tracing.start_har('tracing.har', content: 'attach', resourcesDir: 'har-resources')
+          end
           page = context.new_page
           page.goto("#{server_prefix}/one-style.html")
           context.tracing.stop_har
@@ -170,14 +190,14 @@ RSpec.describe 'HAR' do
         sha1 = style_entry.dig('response', 'content', '_file')
         expect(sha1).to be_truthy
 
-        resource_path = File.join(resources_dir, sha1)
+        resource_path = File.join(File.dirname(har_path), sha1)
+        expect(resource_path).to start_with(resources_dir + File::SEPARATOR)
         expect(File.exist?(resource_path)).to eq(true)
         expect(File.read(resource_path)).to include('pink')
       end
     end
 
     it 'should reject resourcesDir together with a .zip har file' do
-      pending 'resourcesDir is JS only at this moment'
       Dir.mktmpdir do |dir|
         with_context do |context|
           har_path = File.join(dir, 'tracing.har.zip')
@@ -257,6 +277,64 @@ RSpec.describe 'HAR context lifecycle', sinatra: true do
       expect(entries.first['request']['url']).to eq("#{server_prefix}/simple.json")
       expect(entries.first['request']['method']).to eq('POST')
       expect(entries.first['response']['status']).to eq(200)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
+RSpec.describe 'har' do
+  it 'records and replays a relative HAR after changing directories', sinatra: true do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        with_context(record_har_path: 'relative.har') do |context|
+          context.new_page.goto(server_empty_page)
+        end
+        expect(File.exist?('relative.har')).to be(true)
+        with_page do |page|
+          page.route_from_har('relative.har')
+          expect(page.goto(server_empty_page).status).to eq(200)
+        end
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
+RSpec.describe 'har', sinatra: true do
+  # The Ruby API cannot intercept the driver's internalBody promise. Verify the
+  # exported content for both pages immediately after their fetches complete.
+  it 'HA-115 should include response bodies from both pages when flushing' do
+    urls = %w[/body-1 /body-2].map do |path|
+      url = "#{server_prefix}#{path}"
+      sinatra.get(path) { content_type 'text/plain'; url }
+      url
+    end
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'tracing.har')
+      with_context do |context|
+        pages = 2.times.map { context.new_page.tap { |page| page.goto(server_empty_page) } }
+        context.tracing.start_har(path)
+        pages.zip(urls).each do |page, url|
+          page.evaluate('url => fetch(url).then(response => response.text())', arg: url)
+        end
+        context.tracing.stop_har
+        entries = JSON.parse(File.read(path)).dig('log', 'entries')
+        expect(entries.map { |e| e.dig('response', 'content', 'text') }).to eq(urls)
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/har.spec.ts
+RSpec.describe 'har', sinatra: true do
+  it 'resolves the HAR update path before the working directory changes' do
+    Dir.mktmpdir do |dir|
+      with_context do |context|
+        Dir.chdir(dir) { context.route_from_har('update.har', update: true, updateContent: 'embed') }
+        context.new_page.goto(server_empty_page)
+      end
+      entries = JSON.parse(File.read(File.join(dir, 'update.har'))).dig('log', 'entries')
+      expect(entries.first.dig('request', 'url')).to eq(server_empty_page)
     end
   end
 end

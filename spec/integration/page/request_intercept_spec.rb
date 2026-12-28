@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-request-intercept.spec.ts
 
 RSpec.describe 'request interception', sinatra: true do
   it 'should fulfill intercepted response' do
@@ -188,23 +189,21 @@ RSpec.describe 'request interception', sinatra: true do
     end
   end
 
-  it 'should support timeout option in route.fetch' do
+  it 'RO-143 should support timeout option in route.fetch' do
     sinatra.get('/slow') { sleep 2; 'OK' }
-
     with_page do |page|
-      page.route('**/*', -> (route, _) {
+      error = Queue.new
+      page.route('**/*', ->(route, _) {
         begin
-          response = route.fetch(timeout: 10)
-          route.fulfill(response: response)
-        rescue => e
-          route.fulfill(status: 200, body: e.message.split("\n").first)
+          route.fetch(timeout: 1000)
+        rescue Playwright::Error => e
+          error << e.message
         end
       })
-      response = page.goto("#{server_prefix}/slow", timeout: 20000)
-      expect(response.body).to eq('Timeout 10ms exceeded.')
+      expect { page.goto("#{server_prefix}/slow", timeout: 2000) }.to raise_error(/Timeout 2000ms exceeded/)
+      expect(error.pop(true)).to include('Timeout 1000ms exceeded')
     end
   end
-
 
   it 'should intercept with url override', sinatra: true do
     with_page do |page|

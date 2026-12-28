@@ -1,5 +1,6 @@
 require 'spec_helper'
 require 'securerandom'
+require 'open3'
 require 'tmpdir'
 
 # https://github.com/microsoft/playwright/blob/v1.64.0/tests/library/chromium/tracing.spec.ts
@@ -92,11 +93,27 @@ RSpec.describe 'tracing' do
   end
 end
 
-# https://github.com/microsoft/playwright/blob/master/tests/tracing.spec.ts
-RSpec.describe 'tracing' do
-  before { skip unless chromium? }
+module TraceReader
+  def read_trace(path)
+    names, error, status = Open3.capture3('unzip', '-Z1', path)
+    raise error unless status.success?
+    resources = names.lines.map(&:strip).reject { |name| name.end_with?('/') }.to_h do |name|
+      content, error, status = Open3.capture3('unzip', '-p', path, name)
+      raise error unless status.success?
+      [name, content]
+    end
+    events = resources.select { |name, _| name.end_with?('.trace', '.network') }.values.flat_map do |data|
+      data.lines.reject { |line| line.strip.empty? }.map { |line| JSON.parse(line) }
+    end
+    [events, resources]
+  end
+end
 
-  it 'should collect trace with resources, but no js', sinatra: true, tracing: true do
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
+  include TraceReader
+
+  it 'TR-001 should collect trace with resources, but no js', sinatra: true, tracing: true do
     with_context do |context|
       page = context.new_page
 
@@ -104,11 +121,31 @@ RSpec.describe 'tracing' do
       page.goto("#{server_prefix}/frames/frame.html")
       page.content = '<button>Click</button>'
       page.click('"Click"')
-      sleep 2 # Give it some time to produce screenshots.
+      page.mouse.move(20, 20)
+      page.mouse.dblclick(30, 30)
+      page.keyboard.insert_text('abc')
+      page.goto("#{server_prefix}/input/fileupload.html")
+      file = File.expand_path('../assets/file-to-upload.txt', __dir__)
+      page.locator('input[type="file"]').set_input_files(file)
+      page.query_selector('input[type="file"]').set_input_files(file)
+      page.wait_for_timeout(2000) # Give it some time to produce screenshots.
       page.close
       Dir.mktmpdir do |dir|
         trace = File.join(dir, 'trace.zip')
         context.tracing.stop(path: trace)
+        events, = read_trace(trace)
+        expect(events.first['type']).to eq('context-options')
+        expect(events.map { |event| event['type'] }).to include('frame-snapshot', 'screencast-frame')
+        actions = events.select { |e| e['type'] == 'before' }.map { |e| e['method'] }
+        expect(actions).to eq(%w[goto setContent click mouseMove mouseClick keyboardInsertText
+                                 goto setInputFiles querySelector setInputFiles waitForTimeout close])
+        resources = events.select { |e| e['type'] == 'resource-snapshot' }.map { |e| e['snapshot'] }
+        style = resources.find { |r| r['request']['url'].end_with?('style.css') }
+        expect(style.dig('response', 'content', '_file')).to be_truthy
+        script = resources.find { |r| r['request']['url'].end_with?('script.js') }
+        expect(script.dig('response', 'content', '_file')).to be_nil
+        expect(script.dig('response', 'bodySize')).to be > 0
+        expect(script.dig('response', 'headersSize')).to be > 0
       end
     end
   end
@@ -129,26 +166,25 @@ RSpec.describe 'tracing' do
     end
   end
 
-  it 'should collect two trace', sinatra: true, tracing: true do
-    Dir.mktmpdir do |trace_dir|
+  it 'TR-012 should collect two traces', sinatra: true, tracing: true do
+    Dir.mktmpdir do |dir|
       with_context do |context|
         page = context.new_page
-
-        context.tracing.start(name: 'test1', screenshots: true, snapshots: true)
+        context.tracing.start(screenshots: true, snapshots: true)
         page.goto(server_empty_page)
         page.content = '<button>Click</button>'
         page.click('"Click"')
-        Dir.mktmpdir do |dir|
-          trace = File.join(dir, 'trace1.zip')
-          context.tracing.stop(path: trace)
-        end
+        context.tracing.stop(path: File.join(dir, 'trace1.zip'))
 
-        context.tracing.start(name: 'test2', screenshots: true, snapshots: true)
+        context.tracing.start(screenshots: true, snapshots: true)
         page.dblclick('"Click"')
         page.close
-        Dir.mktmpdir do |dir|
-          trace = File.join(dir, 'trace2.zip')
-          context.tracing.stop(path: trace)
+        context.tracing.stop(path: File.join(dir, 'trace2.zip'))
+
+        [%w[goto setContent click], %w[dblclick close]].each_with_index do |methods, index|
+          events, = read_trace(File.join(dir, "trace#{index + 1}.zip"))
+          expect(events.first['type']).to eq('context-options')
+          expect(events.select { |e| e['type'] == 'before' }.map { |e| e['method'] }).to eq(methods)
         end
       end
     end
@@ -222,22 +258,8 @@ end
 
 # https://github.com/microsoft/playwright/blob/v1.63.0/tests/library/tracing.spec.ts
 RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
-  require 'open3'
+  include TraceReader
   require 'chunky_png'
-
-  def read_trace(path)
-    names, error, status = Open3.capture3('unzip', '-Z1', path)
-    raise error unless status.success?
-    resources = names.lines.map(&:strip).reject { |name| name.end_with?('/') }.to_h do |name|
-      content, error, status = Open3.capture3('unzip', '-p', path, name)
-      raise error unless status.success?
-      [name, content]
-    end
-    events = resources.select { |name, _| name.end_with?('.trace', '.network') }.values.flat_map do |data|
-      data.lines.reject { |line| line.strip.empty? }.map { |line| JSON.parse(line) }
-    end
-    [events, resources]
-  end
 
   it 'should not collect action screenshots and aria snapshots by default' do
     with_context do |context|
@@ -404,4 +426,91 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
     end
   end
 
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
+  it 'TR-015 should overwrite existing file', sinatra: true do
+    Dir.mktmpdir do |dir|
+      with_context do |context|
+        page = context.new_page
+        trace = File.join(dir, 'trace.zip')
+        context.tracing.start(snapshots: true)
+        page.goto(server_empty_page)
+        context.tracing.stop(path: trace)
+        first = File.binread(trace)
+        context.tracing.start(snapshots: true)
+        page.goto("#{server_prefix}/one-style.html")
+        Dir.chdir(dir) { context.tracing.stop(path: 'trace.zip') }
+        expect(File.binread(trace)).not_to eq(first)
+        expect(File.binread(trace, 2)).to eq('PK')
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
+  it 'TR-013 should respect tracesDir and name', sinatra: true do
+    skip 'requires local trace files' if remote?
+
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        browser_type.launch(tracesDir: 'traces') do |launched|
+          context = launched.new_context
+          page = context.new_page
+          context.tracing.start(name: 'name1', snapshots: true)
+          page.goto("#{server_prefix}/one-style.html")
+          context.tracing.stop_chunk(path: 'trace1.zip')
+          context.tracing.start_chunk(name: 'name2')
+          page.goto("#{server_prefix}/har.html")
+          context.tracing.stop(path: 'trace2.zip')
+          [1, 2].each do |i|
+            expect(File.exist?("trace#{i}.zip")).to be(true)
+            expect(File.exist?("traces/name#{i}.trace")).to be(true)
+            expect(File.exist?("traces/name#{i}.network")).to be(true)
+          end
+
+          context.tracing.start(name: 'discarded', screenshots: true, snapshots: true, screenSnapshots: true, ariaSnapshots: true)
+          page.goto("#{server_prefix}/har.html")
+          page.evaluate("() => document.styleSheets[0].insertRule('.discarded-rule { color: red }')")
+          page.click('body')
+          folders = %w[screencast screenshots aria]
+          resources = -> { Dir['traces/resources/*'].sort }
+          snapshots = -> { resources.call.select { |file| File.binread(file).include?('.discarded-rule') } }
+          Timeout.timeout(5) do
+            sleep 0.05 until folders.all? { |folder| !Dir["traces/#{folder}/*"].empty? }
+            sleep 0.05 until snapshots.call.size == 1
+          end
+          network = resources.call - snapshots.call
+          context.tracing.stop_chunk
+          Timeout.timeout(5) do
+            sleep 0.05 while File.exist?('traces/discarded.trace')
+            sleep 0.05 until folders.all? { |folder| Dir["traces/#{folder}/*"].empty? }
+            sleep 0.05 until resources.call == network
+          end
+          expect(File.exist?('traces/discarded.network')).to be(true)
+          context.tracing.stop
+        end
+      end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/tracing.spec.ts
+RSpec.describe 'tracing' do
+  it 'resolves tracesDir when launching a persistent context', sinatra: true do
+    skip if remote?
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        browser_type.launch_persistent_context('', tracesDir: 'traces') do |context|
+          context.tracing.start(name: 'persistent', snapshots: true)
+          context.new_page.goto(server_empty_page)
+          context.tracing.stop(path: 'trace.zip')
+        end
+      end
+      expect(File.exist?(File.join(dir, 'traces', 'persistent.trace'))).to be(true)
+      expect(File.binread(File.join(dir, 'trace.zip'), 2)).to eq('PK')
+    end
+  end
 end

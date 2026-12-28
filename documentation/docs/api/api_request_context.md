@@ -28,8 +28,8 @@ object will have its own isolated cookie storage.
 playwright.chromium.launch do |browser|
   # This will launch a new browser, create a context and page. When making HTTP
   # requests with the internal APIRequestContext (e.g. `context.request` or `page.request`)
-  # it will automatically set the cookies to the browser page and vise versa.
-  context = browser.new_context(base_url: 'https://api.github,com')
+  # it will automatically set the cookies to the browser page and vice versa.
+  context = browser.new_context(baseURL: 'https://api.github.com')
   api_request_context = context.request
 
 

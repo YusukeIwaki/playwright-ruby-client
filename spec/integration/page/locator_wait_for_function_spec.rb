@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/locator-wait-for-function.spec.ts
 
 # https://github.com/microsoft/playwright/blob/v1.62.1/tests/page/locator-wait-for-function.spec.ts
 RSpec.describe 'Locator#wait_for_function' do
@@ -36,10 +37,31 @@ RSpec.describe 'Locator#wait_for_function' do
     end
   end
 
-  it 'should resolve a promise returned by the predicate' do
+  it 'LO-187 should resolve a promise returned by the predicate' do
     with_page do |page|
-      page.set_content('<div id=target>yes</div>')
-      page.locator('#target').wait_for_function("async element => element.textContent === 'yes'")
+      page.set_content('<div id=target>no</div>')
+      target = page.locator('#target')
+      expect {
+        target.wait_for_function("async element => element.textContent === 'yes'", timeout: 250)
+      }.to raise_error(/Timeout 250ms exceeded/)
+      target.wait_for_function(<<~JS)
+        async element => {
+          await new Promise(resolve => setTimeout(resolve, 10));
+          const result = element.textContent === 'yes';
+          element.textContent = 'yes';
+          return result;
+        }
+      JS
+      expect(target.text_content).to eq('yes')
+    end
+  end
+
+  it 'LO-200 should throw when predicate rejects' do
+    with_page do |page|
+      page.set_content('<div id=target>no</div>')
+      expect {
+        page.locator('#target').wait_for_function("async () => { throw new Error('async oh my') }")
+      }.to raise_error(/async oh my/)
     end
   end
 

@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-request-fulfill.spec.ts
 require 'chunky_png'
 
 RSpec.describe 'Request.fulfill', sinatra: true do
@@ -34,20 +35,28 @@ RSpec.describe 'Request.fulfill', sinatra: true do
     end
   end
 
-  it 'should fulfill json' do
+  it 'RO-116 should fulfill json' do
     with_page do |page|
-      page.route('**/*', -> (route, _) {
-        route.fulfill(
-          status: 201,
-          headers: { foo: 'bar' },
-          json: { bar: 'baz' },
-        )
-      })
+      page.goto(server_empty_page)
+      cases = [{ bar: 'baz' }, 1, nil, false, 0, ''].map { |value| [{ json: value }, 'application/json'] }
+      %w[content-type Content-Type].each do |name|
+        cases << [{ json: { bar: 'baz' }, headers: { name => 'application/problem+json' } }, 'application/problem+json']
+      end
+      cases << [{ json: { bar: 'baz' }, headers: { 'Content-Type' => 'application/problem+json' }, contentType: 'text/plain' }, 'text/plain']
 
-      response = page.goto(server_empty_page)
-      expect(response.status).to eq(201)
-      expect(response.headers['content-type']).to eq('application/json')
-      expect(page.evaluate('() => document.body.textContent')).to eq(JSON.generate({ bar: 'baz' }))
+      cases.each do |options, content_type|
+        page.route('**/data.json', ->(route, _) {
+          headers = { 'foo' => 'bar' }.merge(options.fetch(:headers, {}))
+          route.fulfill(**options.merge(status: 201, headers: headers))
+        }, times: 1)
+        body = nil
+        response = page.expect_response('**/data.json') do
+          body = page.evaluate("() => fetch('./data.json').then(r => r.text())")
+        end
+        expect(response.status).to eq(201)
+        expect(response.headers['content-type']).to eq(content_type)
+        expect(body).to eq(JSON.generate(options[:json]))
+      end
     end
   end
 

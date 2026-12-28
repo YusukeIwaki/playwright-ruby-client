@@ -273,3 +273,15 @@ RSpec.describe 'locator' do
     end
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/locator-is-visible.spec.ts
+RSpec.describe 'locator-is-visible' do
+  it 'LO-115 isVisible and isHidden should work' do
+    with_page do |page|
+      page.set_content('<div>Hi</div><span></span><form><input name="checkVisibility"></form>')
+      expect(page.locator('form').visible?).to be(true)
+      expect(page.locator('div').visible?).to be(true)
+      expect(page.locator('span').hidden?).to be(true)
+    end
+  end
+end

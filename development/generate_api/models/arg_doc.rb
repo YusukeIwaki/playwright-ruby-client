@@ -12,6 +12,7 @@ class ArgDoc < Doc
   def properties
     json_with_python_override['type']['properties']&.
       map { |json| ArgDoc.new(json) }.
-      reject { |doc| doc.langs.not_for_python? }
+      # Ruby implements this JS-only option in LocatorImpl.
+      reject { |doc| doc.langs.not_for_python? && doc.name != 'locateOnlyVisible' }
   end
 end

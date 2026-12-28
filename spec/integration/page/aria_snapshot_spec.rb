@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-aria-snapshot.spec.ts
 require "playwright/test"
 
 # https://github.com/microsoft/playwright/blob/v1.65.1/tests/page/page-aria-snapshot.spec.ts
@@ -29,6 +30,27 @@ RSpec.describe 'ariaSnapshot' do
     raise 'Expected assertion to fail'
   rescue RSpec::Expectations::ExpectationNotMetError => err
     err.message
+  end
+
+  it 'AR-173 should snapshot option and optgroup with label attribute' do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <select size=3>
+          <optgroup label="Sizes">
+            <option label="Small">S - small size</option>
+            <option label="">Medium</option>
+            <option>Large</option>
+          </optgroup>
+        </select>
+      HTML
+      check_and_match_snapshot(page.locator('body'), <<~YAML)
+        - listbox:
+          - group "Sizes":
+            - option "Small"
+            - option "Medium"
+            - option "Large"
+      YAML
+    end
   end
 
   it 'should snapshot' do
@@ -946,6 +968,68 @@ RSpec.describe 'ariaSnapshot' do
         - dialog:
           - button "Inside"
       SNAPSHOT
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-aria-snapshot-json.spec.ts
+RSpec.describe 'page-aria-snapshot-json' do
+  it 'AR-096 should snapshot roles, names and text', sinatra: true do
+    sinatra.get('/snapshot.svg') do
+      content_type 'image/svg+xml'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><text x="10" y="30">hello</text></svg>'
+    end
+    with_page do |page|
+      page.goto("#{server_prefix}/snapshot.svg")
+      expect(page.evaluate('document.body')).to be_nil
+      expect(page.aria_snapshot_json(timeout: 2000)).to eq([{ 'role' => 'img', 'text' => 'hello' }])
+      expect(page.aria_snapshot(mode: 'ai', timeout: 2000)).to eq(page.locator(':root').aria_snapshot(mode: 'ai'))
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-aria-snapshot-json.spec.ts
+RSpec.describe 'page-aria-snapshot-json' do
+  include Playwright::Test::Matchers
+
+  it 'AR-097 should snapshot flags as properties' do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <input type="checkbox" title="Check" checked required>
+        <button disabled aria-required="true">Click</button>
+        <input type="email" aria-label="Email" required aria-required="false">
+        <textarea aria-label="Notes" required></textarea>
+        <select aria-label="Country" required></select>
+        <div role="textbox" aria-label="Custom" aria-required="TrUe"></div>
+        <input aria-label="Optional" aria-required="false">
+      HTML
+      expected = [
+        { 'role' => 'checkbox', 'name' => 'Check', 'checked' => true, 'required' => true },
+        { 'role' => 'button', 'name' => 'Click', 'disabled' => true },
+        { 'role' => 'textbox', 'name' => 'Email', 'required' => true },
+        { 'role' => 'textbox', 'name' => 'Notes', 'required' => true },
+        { 'role' => 'combobox', 'name' => 'Country', 'required' => true },
+        { 'role' => 'textbox', 'name' => 'Custom', 'required' => true },
+        { 'role' => 'textbox', 'name' => 'Optional' },
+      ]
+      expect(page.aria_snapshot_json).to eq(expected)
+      expect(page.locator('body').aria_snapshot_json).to eq(expected)
+      expect(page.locator('body').aria_snapshot).to eq(<<~YAML.chomp)
+        - checkbox "Check" [checked] [required]
+        - button "Click" [disabled]
+        - textbox "Email" [required]
+        - textbox "Notes" [required]
+        - combobox "Country" [required]
+        - textbox "Custom" [required]
+        - textbox "Optional"
+      YAML
+      expect(page).to match_aria_snapshot(<<~YAML)
+        - textbox "Email" [required]
+        - textbox "Custom" [required=true]
+        - textbox "Optional" [required=false]
+      YAML
+      expect(page).not_to match_aria_snapshot('- textbox "Email" [required=false]')
+      expect(page).not_to match_aria_snapshot('- textbox "Optional" [required]')
     end
   end
 end

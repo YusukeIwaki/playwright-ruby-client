@@ -165,3 +165,48 @@ RSpec.describe 'client certificates', sinatra: true, tls: true do
     }.to raise_error(/Unsupported TLS certificate/)
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/client-certificates.spec.ts
+RSpec.describe 'client-certificates', sinatra: true, tls: :server_only do
+  let(:certificates) do
+    dir = File.expand_path('../assets/client-certificates/client/trusted', __dir__)
+    [{ origin: 'https://not-matching.com', certPath: File.join(dir, 'cert.pem'), keyPath: File.join(dir, 'key.pem') }]
+  end
+
+  let(:prefix) do
+    webkit? && RUBY_PLATFORM.include?('darwin') ? server_prefix.sub('localhost', 'local.playwright') : server_prefix
+  end
+
+  it 'CC-015 should load non-matching origin with self-signed cert when ignoreHTTPSErrors is set' do
+    sinatra.get('/hello.html') { '<html><body><div data-testid="message">hello</div></body></html>' }
+    with_page(ignoreHTTPSErrors: true, clientCertificates: certificates) do |page|
+      page.goto("#{prefix}/hello.html")
+      expect(page.get_by_test_id('message').text_content).to eq('hello')
+    end
+  end
+
+  it 'CC-042 should reject self-signed cert of non-matching origin by default' do
+    count = 0
+    sinatra.get('/empty.html') { count += 1; '' }
+    with_page(clientCertificates: certificates) do |page|
+      expect(page.goto("#{prefix}/empty.html").status).to eq(503)
+      expect(page.get_by_text(/Playwright client-certificate error: self[- ]signed certificate/)).to be_visible
+      expect(count).to eq(0)
+    end
+  end
+
+  it 'CC-043 should reject request to server with self-signed cert by default' do
+    count = 0
+    sinatra.get('/data.json') { count += 1; '{}' }
+    with_page(clientCertificates: certificates) do |page|
+      page.route('http://localhost/empty.html', ->(route, _) { route.fulfill(body: '') })
+      page.goto('http://localhost/empty.html')
+      url = "#{prefix}/data.json"
+      response = page.expect_response(url) do
+        page.evaluate("url => fetch(url, { mode: 'no-cors' }).catch(() => {})", arg: url)
+      end
+      expect(response.status).to eq(503)
+      expect(count).to eq(0)
+    end
+  end
+end

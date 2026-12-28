@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/library/page-clock.spec.ts
 
 # https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/page-clock.spec.ts
 RSpec.describe 'Clock API' do
@@ -211,11 +212,21 @@ RSpec.describe 'Clock API' do
       expect(calls).to be_empty
     end
 
-    it 'replace global setInterval' do
-      page.evaluate('async () => { setInterval(window.stub, 500) }')
+    it 'CK-022 replaces global setInterval' do
+      interval = page.evaluate('() => setInterval(window.stub, 500)')
       page.clock.run_for(1000)
       wait_for_async_evaluation
       expect(calls.size).to eq(2)
+      page.evaluate('id => { clearInterval(id); setInterval(window.stub); }', arg: interval)
+      page.clock.fast_forward(0)
+      wait_for_async_evaluation
+      expect(calls.size).to eq(3)
+      page.clock.fast_forward(1000)
+      wait_for_async_evaluation
+      expect(calls.size).to eq(4)
+      page.clock.run_for(10)
+      wait_for_async_evaluation
+      expect(calls.size).to eq(14)
     end
 
     it 'replace global clearInterval' do
@@ -369,12 +380,13 @@ RSpec.describe 'Clock API' do
       expect(page.evaluate('Date.now()')).to eq(100)
     end
 
-    it 'allows installing fake timers after settings time' do
+    it 'CK-034 allows installing fake timers after settings time' do
       page.clock.fixed_time = 100
       expect(page.evaluate('Date.now()')).to eq(100)
       page.clock.fixed_time = 200
       page.evaluate('setTimeout(() => window.stub(Date.now()))')
       page.clock.run_for(0)
+      wait_for_calls(1)
       expect(calls).to eq([[200]])
     end
   end
@@ -578,6 +590,24 @@ RSpec.describe 'Clock API' do
       page.expect_event('console', predicate: ->(msg) { msg.text == 'done' }) do
         page.goto("#{server_prefix}/repro.html")
       end
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/unit/clock.spec.ts
+RSpec.describe 'clock' do
+  it 'CK-222 should keep EventTarget methods on performance' do
+    with_page do |page|
+      page.clock.install
+      events = page.evaluate(<<~JS)
+        () => {
+          const events = [];
+          performance.addEventListener('foo', event => events.push(event.type));
+          performance.dispatchEvent(new Event('foo'));
+          return events;
+        }
+      JS
+      expect(events).to eq(['foo'])
     end
   end
 end

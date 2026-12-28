@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/page-aria-snapshot-ai.spec.ts
 require "playwright/test"
 
 # https://github.com/microsoft/playwright/blob/release-1.64/tests/page/page-aria-snapshot-ai.spec.ts
@@ -16,6 +17,128 @@ end
 
 RSpec.describe 'ariaSnapshot AI' do
   include Playwright::Test::Matchers
+
+  it 'AR-174 should shorten links without changing their targets in ai mode', sinatra: true do
+    with_page do |page|
+      page.goto(server_empty_page)
+      page.set_content(<<~HTML)
+        <base href="#{server_prefix}/docs/">
+        <style>a { cursor: pointer; }</style>
+        <a href="#{server_prefix}/docs/guide?query=1#section">Guide</a>
+        <a href="#{server_prefix}/other?query=2#section">Other</a>
+        <a href="#{server_cross_process_prefix}/docs/guide?query=3#section">External</a>
+        <a href="#{server_prefix}/docs/part:one">Colon</a>
+        <a href="#{server_prefix}//other/path">Double slash</a>
+        <a href="?query=4#section">Query</a>
+        <a href="#section">Fragment</a>
+        <a href="mailto:hello@example.com">Email</a>
+      HTML
+      snapshot = snapshot_for_ai(page)
+      expect(snapshot).to include(unshift(<<~YAML))
+        - generic [active] [ref=e1]:
+          - link "Guide" [ref=e2] [cursor=pointer]:
+            - /url: guide?query=1#section
+          - link "Other" [ref=e3] [cursor=pointer]:
+            - /url: /other?query=2#section
+          - link "External" [ref=e4] [cursor=pointer]:
+            - /url: #{server_cross_process_prefix}/docs/guide?query=3#section
+          - link "Colon" [ref=e5] [cursor=pointer]:
+            - /url: /docs/part:one
+          - link "Double slash" [ref=e6] [cursor=pointer]:
+            - /url: #{server_prefix}//other/path
+          - link "Query" [ref=e7] [cursor=pointer]:
+            - /url: "?query=4#section"
+          - link "Fragment" [ref=e8] [cursor=pointer]:
+            - /url: "#section"
+          - link "Email" [ref=e9] [cursor=pointer]:
+            - /url: mailto:hello@example.com
+      YAML
+      expect(page.locator('body').aria_snapshot).to include("/url: #{server_prefix}/docs/guide?query=1#section")
+      page.locator('base').evaluate("base => base.setAttribute('href', location.href)")
+      expect(snapshot_for_ai(page)).to include('/url: /docs/guide?query=1#section')
+    end
+  end
+
+  it 'AR-082 should snapshot frameset pages', sinatra: true do
+    sinatra.get('/frameset.html') { '<frameset rows="50%,50%"><frameset cols="50%,50%"><frame src="/frame-one.html"><frame src="/frame-two.html"></frameset><frame src="/frame-three.html"></frameset>' }
+    %w[one two three].each do |name|
+      sinatra.get("/frame-#{name}.html") { "<button>Button #{name}</button>" }
+    end
+    with_page do |page|
+      page.goto("#{server_prefix}/frameset.html")
+      snapshot = snapshot_for_ai(page)
+      expect(snapshot).to include(unshift(<<~YAML))
+        - generic [active] [ref=e1]:
+          - generic [ref=e2]:
+            - iframe [ref=e3]:
+              - /baseURI: #{server_prefix}/frame-one.html
+              - button "Button one" [ref=f1e2]
+            - iframe [ref=e4]:
+              - /baseURI: #{server_prefix}/frame-two.html
+              - button "Button two" [ref=f2e2]
+          - iframe [ref=e5]:
+            - /baseURI: #{server_prefix}/frame-three.html
+            - button "Button three" [ref=f3e2]
+      YAML
+      expect(page.get_by_ref('f2e2').text_content).to eq('Button two')
+    end
+  end
+
+  it 'AR-084 should stitch iframes inside a frameset frame', sinatra: true do
+    sinatra.get('/frameset-with-iframe.html') { '<frameset><frame src="/frame-with-iframe.html"></frameset>' }
+    sinatra.get('/frame-with-iframe.html') { '<button>In frame</button><iframe srcdoc="<button>In iframe</button>"></iframe>' }
+    with_page do |page|
+      page.goto("#{server_prefix}/frameset-with-iframe.html")
+      snapshot = snapshot_for_ai(page)
+      expect(snapshot).to include(unshift(<<~YAML))
+        - iframe [ref=e2]:
+          - /baseURI: #{server_prefix}/frame-with-iframe.html
+          - generic [ref=f1e1]:
+            - button "In frame" [ref=f1e2]
+            - iframe [ref=f1e3]:
+              - /baseURI: #{server_prefix}/frame-with-iframe.html
+              - button "In iframe" [ref=f2e2]
+      YAML
+      expect(page.get_by_ref('f1e2').text_content).to eq('In frame')
+      expect(page.get_by_ref('f2e2').text_content).to eq('In iframe')
+    end
+  end
+
+  it 'AR-085 should stitch nested frameset documents', sinatra: true do
+    sinatra.get('/outer-frameset.html') { '<frameset><frame src="/inner-frameset.html"></frameset>' }
+    sinatra.get('/inner-frameset.html') { '<frameset><frameset><frame src="/leaf.html"></frameset></frameset>' }
+    sinatra.get('/leaf.html') { '<button>Leaf button</button>' }
+    with_page do |page|
+      page.goto("#{server_prefix}/outer-frameset.html")
+      snapshot = snapshot_for_ai(page)
+      expect(snapshot).to include(unshift(<<~YAML))
+        - iframe [ref=e2]:
+          - /baseURI: #{server_prefix}/inner-frameset.html
+          - iframe [ref=f1e3]:
+            - /baseURI: #{server_prefix}/leaf.html
+            - button "Leaf button" [ref=f2e2]
+      YAML
+      expect(page.get_by_ref('f2e2').text_content).to eq('Leaf button')
+    end
+  end
+
+  it 'AR-093 should not include hidden iframes', sinatra: true do
+    with_page do |page|
+      page.set_content(<<~HTML)
+        <iframe name="visible" srcdoc="<button>Visible</button>"></iframe>
+        <iframe name="hidden" style="visibility: hidden" srcdoc="<button>Hidden</button>"></iframe>
+        <iframe name="none" style="display: none" srcdoc="<button>None</button>"></iframe>
+      HTML
+      snapshot = snapshot_for_ai(page)
+      expect(snapshot).to include(unshift(<<~YAML))
+        - iframe [ref=e2]:
+          - /baseURI: about:blank
+          - button "Visible" [ref=f1e2]
+      YAML
+      expect(snapshot).not_to include('Hidden')
+      expect(snapshot).not_to include('None')
+    end
+  end
 
   it 'should generate refs' do
     with_page do |page|
@@ -70,7 +193,7 @@ RSpec.describe 'ariaSnapshot AI' do
     end
   end
 
-  it 'should limit depth across iframe boundary' do
+  it 'AR-051 should limit depth across iframe boundary' do
     with_page do |page|
       page.content = <<~HTML
         <nav>
@@ -82,6 +205,7 @@ RSpec.describe 'ariaSnapshot AI' do
       expect(snapshot).to include(unshift(<<~YAML))
         - navigation [ref=e2]:
           - iframe [ref=e3]:
+            - /baseURI: about:blank
             - list [ref=f1e2]:
               - listitem [ref=f1e3]
       YAML
@@ -89,19 +213,23 @@ RSpec.describe 'ariaSnapshot AI' do
     end
   end
 
-  it 'should stitch all frame snapshots', sinatra: true do
+  it 'AR-052 should stitch all frame snapshots', sinatra: true do
     with_page do |page|
       page.goto("#{server_prefix}/frames/nested-frames.html")
       snapshot = snapshot_for_ai(page)
       expect(snapshot).to include(unshift(<<~YAML))
         - generic [active] [ref=e1]:
           - iframe [ref=e2]:
+            - /baseURI: #{server_prefix}/frames/two-frames.html
             - generic [ref=f1e1]:
               - iframe [ref=f1e2]:
+                - /baseURI: #{server_prefix}/frames/frame.html
                 - generic [ref=f3e1]: Hi, I'm frame
               - iframe [ref=f1e3]:
+                - /baseURI: #{server_prefix}/frames/frame.html
                 - generic [ref=f4e1]: Hi, I'm frame
           - iframe [ref=e3]:
+            - /baseURI: #{server_prefix}/frames/frame.html
             - generic [ref=f2e1]: Hi, I'm frame
       YAML
 
@@ -131,10 +259,23 @@ RSpec.describe 'ariaSnapshot AI' do
       expect {
         page.get_by_ref('e1000').normalize
       }.to raise_error(/No element matching aria-ref=e1000/)
+
+      page.frame_locator('iframe[name="2frames"]').locator('body').evaluate(<<~JS, arg: "#{server_cross_process_prefix}/docs/")
+        (body, base) => {
+          body.innerHTML = '<base href="' + base + '"><a style="cursor: pointer" href="' + base + 'guide?query=1#section">Guide</a>';
+        }
+      JS
+      expect(snapshot_for_ai(page)).to include(unshift(<<~YAML))
+        - generic [active] [ref=e1]:
+          - iframe [ref=e2]:
+            - /baseURI: #{server_cross_process_prefix}/docs/
+            - link "Guide" [ref=f1e4] [cursor=pointer]:
+              - /url: guide?query=1#section
+      YAML
     end
   end
 
-  it 'should persist iframe references' do
+  it 'AR-054 should persist iframe references' do
     with_page do |page|
       page.content = <<~HTML
         <ul>
@@ -147,9 +288,11 @@ RSpec.describe 'ariaSnapshot AI' do
         - list [ref=e2]:
           - listitem [ref=e3]:
             - iframe [ref=e4]:
+              - /baseURI: about:blank
               - button "button1" [ref=f1e2]
           - listitem [ref=e5]:
             - iframe [ref=e6]:
+              - /baseURI: about:blank
               - button "button2" [ref=f2e2]
       YAML
 
@@ -159,6 +302,7 @@ RSpec.describe 'ariaSnapshot AI' do
           - listitem [ref=e3]
           - listitem [ref=e5]:
             - iframe [ref=e6]:
+              - /baseURI: about:blank
               - button "button2" [ref=f2e2]
       YAML
       expect(page.get_by_ref('f2e2')).to have_text('button2')
@@ -174,9 +318,11 @@ RSpec.describe 'ariaSnapshot AI' do
         - list [ref=e2]:
           - listitem [ref=e3]:
             - iframe [ref=e7]:
+              - /baseURI: about:blank
               - button "button1" [ref=f3e2]
           - listitem [ref=e5]:
             - iframe [ref=e6]:
+              - /baseURI: about:blank
               - button "button2" [ref=f2e2]
       YAML
       expect(page.get_by_ref('f3e2')).to have_text('button1')
@@ -411,7 +557,7 @@ RSpec.describe 'ariaSnapshot AI' do
     end
   end
 
-  it 'should mark iframe as active when it contains focused element' do
+  it 'AR-079 should mark iframe as active when it contains focused element' do
     with_page do |page|
       page.content = <<~HTML
         <input id="regular-input" placeholder="Regular input">
@@ -425,6 +571,7 @@ RSpec.describe 'ariaSnapshot AI' do
         - generic [ref=e1]:
           - textbox "Regular input" [ref=e2]
           - iframe [active] [ref=e3]:
+            - /baseURI: data:text/html,<input id='iframe-input' placeholder='Input in iframe'>
             - textbox "Input in iframe" [active] [ref=f1e2]
       YAML
     end
@@ -448,7 +595,7 @@ RSpec.describe 'ariaSnapshot AI' do
     end
   end
 
-  it 'should support many properties on iframes' do
+  it 'AR-081 should support many properties on iframes' do
     with_page do |page|
       page.content = <<~HTML
         <input id="regular-input" placeholder="Regular input">
@@ -462,6 +609,7 @@ RSpec.describe 'ariaSnapshot AI' do
         - generic [ref=e1]:
           - textbox "Regular input" [ref=e2]
           - iframe [active] [ref=e3] [cursor=pointer]:
+            - /baseURI: data:text/html,<input id='iframe-input' placeholder='Input in iframe'/>
             - textbox "Input in iframe" [active] [ref=f1e2]
       YAML
     end

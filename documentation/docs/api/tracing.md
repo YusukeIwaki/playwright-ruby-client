@@ -82,7 +82,12 @@ context.tracing.stop_chunk(path: "trace2.zip")
 ## start_har
 
 ```
-def start_har(path, content: nil, mode: nil, urlFilter: nil)
+def start_har(
+      path,
+      content: nil,
+      mode: nil,
+      resourcesDir: nil,
+      urlFilter: nil)
 ```
 
 

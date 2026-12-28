@@ -75,3 +75,36 @@ RSpec.describe 'browser server', playwright_server_registry: true do
     browser.unbind if server_info
   end
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsertype-connect.spec.ts
+RSpec.describe 'browsertype-connect' do
+  it 'BT-046 should send extra headers with connect request' do
+    skip 'requires a local WebSocket endpoint' if remote?
+
+    server = TCPServer.new('127.0.0.1', 0)
+    read_headers = Thread.new do
+      socket = server.accept
+      headers = {}
+      while (line = socket.gets) && line != "\r\n"
+        key, value = line.strip.split(': ', 2)
+        headers[key.downcase] = value if value
+      end
+      headers
+    ensure
+      socket&.close
+    end
+    expect do
+      browser_type.connect("ws://127.0.0.1:#{server.addr[1]}/ws",
+        headers: { 'User-Agent' => 'Playwright', 'foo' => 'bar' },
+        launchOptions: { args: ['--lang=日本語'], ignoreDefaultArgs: true }, timeout: 5000)
+    end.to raise_error(Playwright::Error)
+    headers = Timeout.timeout(5) { read_headers.value }
+    expect(headers).to include('user-agent' => 'Playwright', 'foo' => 'bar')
+    expect(headers['x-playwright-launch-options']).to be_ascii_only
+    expect(JSON.parse(headers['x-playwright-launch-options'])).to eq(
+      'args' => ['--lang=日本語'], 'ignoreAllDefaultArgs' => true)
+  ensure
+    server&.close
+    read_headers&.kill
+  end
+end

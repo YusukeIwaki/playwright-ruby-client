@@ -543,3 +543,73 @@ RSpec.describe 'fetch', sinatra: true do
   end
 
 end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-fetch.spec.ts
+RSpec.describe 'browsercontext-fetch', sinatra: true do
+  it 'FE-119 should work with setHTTPCredentials' do
+    sinatra.use Rack::Auth::Basic do |username, password|
+      username == 'user' && password == 'pass'
+    end
+    with_context do |context|
+      expect(context.request.get(server_empty_page).status).to eq(401)
+      context.set_http_credentials({ username: 'user', password: 'pass' })
+      expect(context.request.get(server_empty_page).status).to eq(200)
+    end
+  end
+end
+
+# https://github.com/microsoft/playwright/blob/main/tests/library/browsercontext-fetch.spec.ts
+RSpec.describe 'browsercontext-fetch', sinatra: true do
+  it 'FE-116 should handle cookies on redirects' do
+    seen = []
+    sinatra.get('/redirect1') do
+      seen << request.env['HTTP_COOKIE']
+      headers 'Set-Cookie' => 'r1=v1;SameSite=Lax'
+      redirect '/a/b/redirect2', 301
+    end
+    sinatra.get('/a/b/redirect2') do
+      seen << request.env['HTTP_COOKIE']
+      headers 'Set-Cookie' => 'r2=v2;SameSite=Lax'
+      redirect '/title.html'
+    end
+    sinatra.get('/title.html') { seen << request.env['HTTP_COOKIE']; '' }
+    with_context do |context|
+      2.times { context.request.get("#{server_prefix}/redirect1") }
+      expect(seen.first(4)).to eq([nil, 'r1=v1', 'r1=v1', 'r1=v1'])
+      expect(seen[4].split(';').map(&:strip).sort).to eq(%w[r1=v1 r2=v2])
+      expect(seen.last).to eq('r1=v1')
+      expect(context.cookies.map { |c| c.values_at('name', 'path', 'sameSite') }).to match_array([['r1', '/', 'Lax'], ['r2', '/a/b', 'Lax']])
+    end
+  end
+
+  it 'FE-170 should support SameSite cookie attribute over https', tls: :server_only do
+    sinatra.get('/empty.html') do
+      headers 'Set-Cookie' => "SID=2022; Path=/; Secure; SameSite=#{params['policy']}"
+      ''
+    end
+    with_context(ignoreHTTPSErrors: true) do |context|
+      %w[None Lax Strict].each do |policy|
+        context.request.get("#{server_empty_page}?policy=#{policy}")
+        expect(context.cookies.first['sameSite']).to eq(policy)
+      end
+    end
+  end
+
+  it 'FE-173 should support set-cookie with SameSite and without Secure attribute over HTTP' do
+    sinatra.get('/empty.html') do
+      headers 'Set-Cookie' => "SID=2022; Path=/; SameSite=#{params['policy']}"
+      ''
+    end
+    with_page do |page|
+      %w[None Lax Strict].each do |policy|
+        page.request.get("#{server_empty_page}?policy=#{policy}")
+        cookie = page.context.cookies.first
+        if policy == 'None' && (chromium? || (webkit? && RUBY_PLATFORM.include?('linux')))
+          expect(cookie).to be_nil
+        else
+          expect(cookie['sameSite']).to eq(policy)
+        end
+      end
+    end
+  end
+end

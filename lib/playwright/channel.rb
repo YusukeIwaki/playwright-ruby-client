@@ -13,6 +13,13 @@ module Playwright
 
     attr_reader :guid, :object
 
+    # Internal protocol calls must not create a second action in the trace.
+    def send_internal_message(method, params = {})
+      check_not_collected
+      metadata = build_metadata_payload_from(nil, [])
+      @connection.send_message_to_server(@guid, method, params, metadata: metadata)
+    end
+
     # @param method [String]
     # @param params [Hash]
     # @return [Playwright::ChannelOwner|nil]

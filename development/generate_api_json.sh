@@ -56,7 +56,7 @@ else
 fi
 
 echo "Generating api.json for playwright-core@$PLAYWRIGHT_VERSION ($PLAYWRIGHT_GIT_HEAD)"
-API_JSON_MODE=1 node "$PLAYWRIGHT_SOURCE_DIR/utils/doclint/generateApiJson.js" |
+API_JSON_MODE=1 node "$SCRIPT_DIR/generate_api_json.js" "$PLAYWRIGHT_SOURCE_DIR" |
   jq . > "$TEMP_API_JSON"
 
 if [[ ! -s "$TEMP_API_JSON" ]]; then
