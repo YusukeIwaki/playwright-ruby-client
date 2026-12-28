@@ -1,6 +1,7 @@
 require 'spec_helper'
 # https://github.com/microsoft/playwright/blob/main/tests/library/chromium/connect-over-cdp.spec.ts
 require 'net/http'
+require 'fileutils'
 
 RSpec.describe 'chromium' do
   before { skip unless chromium? }
@@ -292,6 +293,26 @@ end
 
 # https://github.com/microsoft/playwright/blob/main/tests/library/chromium/connect-over-cdp.spec.ts
 RSpec.describe 'connect-over-cdp', sinatra: true do
+  def with_chromium_profile
+    dir = Dir.mktmpdir
+    begin
+      yield dir
+    ensure
+      # Chromium subprocesses on Linux can still write profile files after
+      # the browser process exits. Retry only the directory removal.
+      retries = 5
+      begin
+        FileUtils.remove_entry(dir)
+      rescue Errno::ENOTEMPTY
+        raise if retries.zero?
+
+        retries -= 1
+        sleep 0.1
+        retry
+      end
+    end
+  end
+
   it 'CD-057 should connect to an existing page that activated a prerender' do
     skip unless chromium? && !remote?
     skip 'Requires full Chromium' unless File.executable?(browser_type.executable_path)
@@ -314,7 +335,7 @@ RSpec.describe 'connect-over-cdp', sinatra: true do
     end
 
     # A DevTools session attached before activation would prevent prerendering.
-    Dir.mktmpdir do |dir|
+    with_chromium_profile do |dir|
       pid = Process.spawn(browser_type.executable_path, '--headless=new', '--remote-debugging-port=0',
                           "--user-data-dir=#{dir}", '--no-first-run', '--no-default-browser-check',
                           '--no-sandbox', '--password-store=basic', '--use-mock-keychain',
