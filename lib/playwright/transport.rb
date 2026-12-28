@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'open3'
+require 'rbconfig'
 require "stringio"
 
 module Playwright
@@ -58,7 +58,7 @@ module Playwright
     #
     # @note This method blocks until playwright-cli exited. Consider using Thread or Future.
     def async_run
-      @stdin, @stdout, @stderr, @thread = run_driver_with_open3
+      @stdin, @stdout, @stderr, @thread = run_driver
       @stdin.binmode  # Ensure Strings are written 1:1 without encoding conversion, necessary for integer values
 
       Thread.new { handle_stdout }
@@ -67,16 +67,17 @@ module Playwright
 
     private
 
-    def run_driver_with_open3
-      Open3.popen3(@env, "#{@driver_executable_path} run-driver", { pgroup: true })
-    rescue ArgumentError => err
-      # Windows doesn't accept pgroup parameter.
-      # ArgumentError: wrong exec option symbol: pgroup
-      if err.message =~ /pgroup/
-        Open3.popen3(@env, "#{@driver_executable_path} run-driver")
-      else
-        raise
-      end
+    # Same as Open3.popen3.
+    def run_driver
+      driver_stdin, stdin = IO.pipe
+      stdout, driver_stdout = IO.pipe
+      stderr, driver_stderr = IO.pipe
+      options = { in: driver_stdin, out: driver_stdout, err: driver_stderr }
+      options[:pgroup] = true unless RbConfig::CONFIG['host_os'] =~ /mswin|mingw/ # Windows doesn't accept it.
+      pid = Process.spawn(@env, "#{@driver_executable_path} run-driver", options)
+      [stdin, stdout, stderr, Process.detach(pid)]
+    ensure
+      [driver_stdin, driver_stdout, driver_stderr].compact.each(&:close)
     end
 
     def handle_stdout(packet_size: 32_768)

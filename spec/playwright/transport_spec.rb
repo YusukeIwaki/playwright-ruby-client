@@ -207,7 +207,7 @@ RSpec.describe Playwright::Transport do
     let(:print_env_command) { %("#{RbConfig.ruby}" -e "print ENV.fetch('PW_TRANSPORT_SPEC', 'unset')") }
 
     def driver_output(transport)
-      stdin, stdout, stderr, thread = transport.send(:run_driver_with_open3)
+      stdin, stdout, stderr, thread = transport.send(:run_driver)
       stdin.close
       output = stdout.read
       thread.join
@@ -254,13 +254,27 @@ RSpec.describe Playwright::Transport do
       expect(driver_output(transport)).to eq('unset')
     end
 
-    it 'passes env when retrying without pgroup' do
+    it 'starts the driver on Windows, which has no pgroup' do
       ENV.delete('PW_TRANSPORT_SPEC')
       transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command, env: { 'PW_TRANSPORT_SPEC' => 'driver' })
-      allow(Open3).to receive(:popen3).and_call_original
-      allow(Open3).to receive(:popen3).with(anything, anything, { pgroup: true }).and_raise(ArgumentError, 'wrong exec option symbol: pgroup')
+      stub_const('RbConfig::CONFIG', RbConfig::CONFIG.merge('host_os' => 'mingw32'))
+      expect(Process).to receive(:spawn).with(anything, anything, hash_excluding(:pgroup)).and_call_original
 
       expect(driver_output(transport)).to eq('driver')
+    end
+
+    it 'starts the driver when RubyGems is disabled' do
+      script = <<~RUBY
+        require ARGV.first
+        transport = Playwright::Transport.new(playwright_cli_executable_path: 'cat #')
+        transport.async_run
+        transport.stop
+      RUBY
+      transport_path = File.expand_path('../../lib/playwright/transport', __dir__)
+
+      # Bundler's RUBYOPT would load RubyGems again.
+      started = system({ 'RUBYOPT' => nil }, RbConfig.ruby, '--disable-gems', '-e', script, transport_path)
+      expect(started).to eq(true)
     end
   end
 end
