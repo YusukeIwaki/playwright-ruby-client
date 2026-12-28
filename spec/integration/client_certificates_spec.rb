@@ -190,7 +190,7 @@ RSpec.describe 'client-certificates', sinatra: true, tls: :server_only do
     sinatra.get('/empty.html') { count += 1; '' }
     with_page(clientCertificates: certificates) do |page|
       expect(page.goto("#{prefix}/empty.html").status).to eq(503)
-      expect(page.get_by_text('Playwright client-certificate error: self-signed certificate')).to be_visible
+      expect(page.get_by_text(/Playwright client-certificate error: self[- ]signed certificate/)).to be_visible
       expect(count).to eq(0)
     end
   end
