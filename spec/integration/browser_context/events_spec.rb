@@ -1,11 +1,12 @@
 require 'spec_helper'
 
+# https://github.com/microsoft/playwright/blob/release-1.65/tests/library/browsercontext-events.spec.ts
 RSpec.describe 'BrowserContext events' do
   before { skip unless chromium? }
 
-  it 'console event should work @smoke' do
+  it 'BC-032 console event should work @smoke' do
     with_page do |page|
-      message = page.context.expect_event('console') do
+      message = page.context.expect_console_message do
         page.evaluate('() => console.log("hello")')
       end
 
@@ -28,22 +29,25 @@ RSpec.describe 'BrowserContext events' do
   #   expect(message.page()).toBe(popup);
   # });
 
-  # test('console event should work in popup 2', async ({ page, browserName }) => {
-  #   test.fixme(browserName === 'firefox', 'console message from javascript: url is not reported at all');
+  it 'BC-035 console event should work in popup 2' do
+    with_page do |page|
+      message = nil
+      popup = page.context.expect_page do
+        message = page.context.expect_console_message(predicate: ->(msg) { msg.type == 'log' }) do
+          page.evaluate(<<~JS)
+            async () => {
+              const win = window.open('javascript:console.log("hello")');
+              await new Promise(f => setTimeout(f, 0));
+              win.close();
+            }
+          JS
+        end
+      end
 
-  #   const [, message, popup] = await Promise.all([
-  #     page.evaluate(async () => {
-  #       const win = window.open('javascript:console.log("hello")');
-  #       await new Promise(f => setTimeout(f, 0));
-  #       win.close();
-  #     }),
-  #     page.context().waitForEvent('console', msg => msg.type() === 'log'),
-  #     page.context().waitForEvent('page'),
-  #   ]);
-
-  #   expect(message.text()).toBe('hello');
-  #   expect(message.page()).toBe(popup);
-  # });
+      expect(message.text).to eq('hello')
+      expect(message.page).to eq(popup)
+    end
+  end
 
   # test('console event should work in immediately closed popup', async ({ page, browserName }) => {
   #   test.fixme(browserName === 'firefox', 'console message is not reported at all');
