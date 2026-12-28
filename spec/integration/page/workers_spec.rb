@@ -1,4 +1,5 @@
 require 'spec_helper'
+# https://github.com/microsoft/playwright/blob/main/tests/page/workers.spec.ts
 
 RSpec.describe 'Page#workers' do
   it 'Page.workers', sinatra: true do
@@ -15,7 +16,7 @@ RSpec.describe 'Page#workers' do
     end
   end
 
-  it 'should emit created and destroyed events' do
+  it 'WO-002 should emit created and destroyed events' do
     with_page do |page|
       worker_obj = nil
       worker = page.expect_worker do
@@ -26,7 +27,7 @@ RSpec.describe 'Page#workers' do
       worker.once('close', ->(w) { worker_destroyed_promise.fulfill(w) })
       page.evaluate('workerObj => workerObj.terminate()', arg: worker_obj)
       expect(worker_destroyed_promise.value!).to eq(worker)
-      expect { worker_this.get_property('self') }.to raise_error(/Worker was closed|Target page, context or browser has been closed/)
+      expect { worker_this.get_property('self') }.to raise_error(/Target page, context or browser has been closed/)
     end
   end
 
