@@ -377,7 +377,7 @@ module ExampleCodes
 
   # Clock#pause_at
   def example_e3bfa88ff84efbef1546730c2046e627141c6cd5f09c54dc2cf0e07cbb17c0b5(page:)
-    page.clock.pause_at(Time.parse("2020-02-02"))
+    page.clock.pause_at(Time.utc(2020, 2, 2))
     page.clock.pause_at("2020-02-02")
   end
 
@@ -393,24 +393,24 @@ module ExampleCodes
   # Clock#set_fixed_time
   def example_612285ca3970e44df82608ceff6f6b9ae471b0f7860b60916bbaefd327dd2ffd(page:)
     page.clock.set_fixed_time(Time.now)
-    page.clock.set_fixed_time(Time.parse("2020-02-02"))
+    page.clock.set_fixed_time(Time.utc(2020, 2, 2))
     page.clock.set_fixed_time("2020-02-02")
 
     # or we can use the alias
     page.clock.fixed_time = Time.now
-    page.clock.fixed_time = Time.parse("2020-02-02")
+    page.clock.fixed_time = Time.utc(2020, 2, 2)
     page.clock.fixed_time = "2020-02-02"
   end
 
   # Clock#set_system_time
   def example_1f707241c9dfcb70391f40269feeb3e50099815e43b9742bba738b72defae04f(page:)
     page.clock.set_system_time(Time.now)
-    page.clock.set_system_time(Time.parse("2020-02-02"))
+    page.clock.set_system_time(Time.utc(2020, 2, 2))
     page.clock.set_system_time("2020-02-02")
 
     # or we can use the alias
     page.clock.system_time = Time.now
-    page.clock.system_time = Time.parse("2020-02-02")
+    page.clock.system_time = Time.utc(2020, 2, 2)
     page.clock.system_time = "2020-02-02"
   end
 
