@@ -202,8 +202,9 @@ end
 RSpec.describe 'page-evaluate' do
   it 'EV-138 should pass a deeply nested argument' do
     argument = 100.times.reduce(0) { |value, _| { children: [value] } }
+    expected = '{"children":[' * 100 + '0' + ']}' * 100
     with_page do |page|
-      expect(page.evaluate('value => JSON.stringify(value)', arg: argument)).to eq(JSON.dump(argument))
+      expect(page.evaluate('value => JSON.stringify(value)', arg: argument)).to eq(expected)
     end
   end
 

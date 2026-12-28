@@ -33,7 +33,8 @@ module Playwright
     # @param message [Hash]
     def send_message(message)
       debug_send_message(message) if @debug
-      msg = JSON.dump(message)
+      # Protocol arguments can exceed the 100-level default in json 3.
+      msg = JSON.generate(message, max_nesting: false)
       # Build the whole frame (4-byte little-endian length header + JSON payload) in a
       # single buffer, and write it at once. Two separate writes can be torn by an
       # asynchronous exception (e.g. Timeout::Error from Timeout.timeout, delivered via
