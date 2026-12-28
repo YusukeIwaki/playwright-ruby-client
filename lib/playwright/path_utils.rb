@@ -29,11 +29,14 @@ module Playwright
       return path if path.empty?
 
       path = utf8(path)
-      # Windows drive-relative (C:file) and rooted (\file) paths need the current drive or directory.
-      if File::ALT_SEPARATOR && path.match?(%r{\A(?:[a-z]:(?![/\\])|[/\\](?![/\\]))}i)
-        absolute_path = File.absolute_path(path)
-        # File.absolute_path drops the separator at the end.
-        return path.end_with?('/', '\\') ? File.join(absolute_path, '') : absolute_path
+      if File::ALT_SEPARATOR
+        # Resolve only the drive's current directory (C:.) or the current root (\.).
+        # Expanding the full path would turn capture.zip/. into a writable ZIP.
+        prefix = path[%r{\A(?:[a-z]:|[/\\])(?![/\\])}i]
+        if prefix
+          base = utf8(File.absolute_path("#{prefix}."))
+          return File.join(base, path[prefix.length..-1])
+        end
       end
 
       # Let the filesystem resolve .. after symlinks and preserve trailing separators.
