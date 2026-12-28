@@ -380,12 +380,13 @@ RSpec.describe 'Clock API' do
       expect(page.evaluate('Date.now()')).to eq(100)
     end
 
-    it 'allows installing fake timers after settings time' do
+    it 'CK-034 allows installing fake timers after settings time' do
       page.clock.fixed_time = 100
       expect(page.evaluate('Date.now()')).to eq(100)
       page.clock.fixed_time = 200
       page.evaluate('setTimeout(() => window.stub(Date.now()))')
       page.clock.run_for(0)
+      wait_for_calls(1)
       expect(calls).to eq([[200]])
     end
   end
