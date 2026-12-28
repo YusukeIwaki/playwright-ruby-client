@@ -83,7 +83,8 @@ module Playwright
         return
       end
 
-      file_path = PathUtils.absolute_path(file_path)
+      # Without localUtils only Ruby opens the downloaded archive.
+      file_path = PathUtils.absolute_path(file_path) if local_utils
       is_local = !@connection.remote?
       if is_local
         unless local_utils
@@ -136,7 +137,7 @@ module Playwright
 
     def start_har(path, content: nil, mode: nil, urlFilter: nil, resourcesDir: nil)
       raise 'HAR recording has already been started' if @har_id
-      path = PathUtils.absolute_path(path)
+      path = PathUtils.har_path(path, remote: @connection.remote?)
       is_zip = PathUtils.zip_path?(path)
       if resourcesDir && is_zip
         raise 'resourcesDir option is not compatible with a .zip har file'

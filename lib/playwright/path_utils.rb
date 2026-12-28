@@ -8,6 +8,19 @@ module Playwright
       path.match?(/\.zip\z/i)
     end
 
+    def har_path(path, remote:)
+      # Only Ruby opens a remote HAR archive. Windows and macOS use Unicode
+      # filenames, but other Unix systems can use arbitrary bytes.
+      return absolute_path(path) unless remote && !File::ALT_SEPARATOR && !RUBY_PLATFORM.include?('darwin')
+
+      path = File.path(path) unless path.is_a?(String)
+      return absolute_path(path) unless path.encoding.ascii_compatible? && zip_path?(path.b)
+
+      # Resolve the directory now, even if the caller changes it before export.
+      path = path.b
+      path.start_with?('/') ? path : File.join(File.absolute_path('.').b, path)
+    end
+
     # Playwright 1.66 and later only accept absolute paths.
     # An empty path means "not set", so it is left alone.
     def absolute_path(path)

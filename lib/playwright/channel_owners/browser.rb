@@ -34,6 +34,7 @@ module Playwright
 
     def new_context(**options, &block)
       params = options.dup
+      record_har_path = extract_record_har_path(params)
       @browser_type.send(:update_with_playwright_selectors_options, params)
       prepare_browser_context_options(params)
 
@@ -43,7 +44,7 @@ module Playwright
         record_har_content: params[:record_har_content],
         record_har_mode: params[:record_har_mode],
         record_har_omit_content: params[:record_har_omit_content],
-        record_har_path: params[:record_har_path],
+        record_har_path: record_har_path,
         record_har_url_filter: params[:record_har_url_filter],
       )
       @browser_type.send(:did_create_context, context, params)

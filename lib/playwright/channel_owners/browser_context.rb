@@ -372,15 +372,15 @@ module Playwright
     end
 
     def route_from_har(har, notFound: nil, update: nil, updateContent: nil, updateMode: nil, url: nil)
-      har = PathUtils.absolute_path(har)
       if update
+        har = PathUtils.har_path(har, remote: @connection.remote?)
         @tracing.send(:record_into_har, har, nil, url: url, update_content: updateContent, update_mode: updateMode)
         return
       end
 
       router = HarRouter.create(
         @connection.local_utils,
-        har,
+        PathUtils.absolute_path(har),
         notFound || "abort",
         url_match: url,
       )

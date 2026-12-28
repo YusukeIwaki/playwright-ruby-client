@@ -36,6 +36,7 @@ module Playwright
 
     def launch_persistent_context(userDataDir, **options, &block)
       params = options.dup
+      record_har_path = extract_record_har_path(params)
       prepare_browser_context_options(params)
       params['userDataDir'] = userDataDir
       params[:tracesDir] = PathUtils.absolute_path(params[:tracesDir])
@@ -50,7 +51,7 @@ module Playwright
         record_har_content: params[:record_har_content],
         record_har_mode: params[:record_har_mode],
         record_har_omit_content: params[:record_har_omit_content],
-        record_har_path: params[:record_har_path],
+        record_har_path: record_har_path,
         record_har_url_filter: params[:record_har_url_filter],
       )
 

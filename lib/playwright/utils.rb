@@ -47,10 +47,15 @@ module Playwright
     module PrepareBrowserContextOptions
       include PrepareHttpCredentials
 
+      # HAR recording starts separately. Its destination may not be valid JSON text.
+      private def extract_record_har_path(params)
+        path = params.delete(:record_har_path)
+        PathUtils.har_path(path, remote: @connection.remote?) if path
+      end
+
       # @see https://github.com/microsoft/playwright/blob/5a2cfdbd47ed3c3deff77bb73e5fac34241f649d/src/client/browserContext.ts#L265
       private def prepare_browser_context_options(params)
         params[:httpCredentials] = prepare_http_credentials(params[:httpCredentials])
-        params[:record_har_path] = PathUtils.absolute_path(params[:record_har_path]) if params[:record_har_path]
         if params[:noViewport] == 0
           params.delete(:noViewport)
           params[:noDefaultViewport] = true
