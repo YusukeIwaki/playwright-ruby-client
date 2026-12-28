@@ -79,7 +79,7 @@ module Playwright
     def off(event, callback)
       raise ArgumentError.new('callback must not be nil') if callback.nil?
 
-      cb = (@__event_emitter_callback ||= {})["#{event}/#{callback.object_id}"]
+      cb = (@__event_emitter_callback ||= {}).delete("#{event}/#{callback.object_id}")
       if cb
         (@__event_emitter ||= {})[event.to_s]&.delete(cb)
       end
