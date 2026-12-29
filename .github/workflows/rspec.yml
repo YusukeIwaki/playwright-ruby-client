@@ -63,7 +63,8 @@ jobs:
         run: |
           export PLAYWRIGHT_CLI_VERSION=$(bundle exec ruby -e 'puts Playwright::COMPATIBLE_PLAYWRIGHT_VERSION.strip')
           npm install playwright-core@${PLAYWRIGHT_CLI_VERSION}
-          ./node_modules/.bin/playwright-core install ${{ matrix.browser }}
+          # Chromium is needed for every browser, because the recorder always opens in it.
+          ./node_modules/.bin/playwright-core install ${{ matrix.browser }} chromium
           ./node_modules/.bin/playwright-core install-deps
           sudo apt-get install -y ffmpeg
       - name: Download playwright_api codes
@@ -103,7 +104,8 @@ jobs:
           bun --revision
           export PLAYWRIGHT_CLI_VERSION=$(bundle exec ruby -e 'puts Playwright::COMPATIBLE_PLAYWRIGHT_VERSION.strip')
           bun add --no-save playwright-core@${PLAYWRIGHT_CLI_VERSION}
-          bun run --bun playwright-core install ${{ matrix.browser }}
+          # Chromium is needed for every browser, because the recorder always opens in it.
+          bun run --bun playwright-core install ${{ matrix.browser }} chromium
           bun run --bun playwright-core install-deps
           sudo apt-get install -y ffmpeg
       - name: Download playwright_api codes
