@@ -82,7 +82,7 @@ pausing.
 **Usage**
 
 ```ruby
-page.clock.pause_at(Time.parse("2020-02-02"))
+page.clock.pause_at(Time.utc(2020, 2, 2))
 page.clock.pause_at("2020-02-02")
 ```
 
@@ -91,7 +91,7 @@ For best results, install the clock before navigating the page and set it to a t
 ```ruby
 # Initialize clock with some time before the test time and let the page load
 # naturally. `Date.now` will progress as the timers fire.
-page.clock.install(Time.parse("2024-12-10T08:00:00Z"))
+page.clock.install(time: Time.parse("2024-12-10T08:00:00Z"))
 page.goto("http://localhost:3333")
 page.clock.pause_at(Time.parse("2024-12-10T10:00:00Z"))
 ```
@@ -122,12 +122,12 @@ Use this method for simple scenarios where you only need to test with a predefin
 
 ```ruby
 page.clock.set_fixed_time(Time.now)
-page.clock.set_fixed_time(Time.parse("2020-02-02"))
+page.clock.set_fixed_time(Time.utc(2020, 2, 2))
 page.clock.set_fixed_time("2020-02-02")
 
 # or we can use the alias
 page.clock.fixed_time = Time.now
-page.clock.fixed_time = Time.parse("2020-02-02")
+page.clock.fixed_time = Time.utc(2020, 2, 2)
 page.clock.fixed_time = "2020-02-02"
 ```
 
@@ -145,11 +145,11 @@ Sets system time, but does not trigger any timers. Use this to test how the web 
 
 ```ruby
 page.clock.set_system_time(Time.now)
-page.clock.set_system_time(Time.parse("2020-02-02"))
+page.clock.set_system_time(Time.utc(2020, 2, 2))
 page.clock.set_system_time("2020-02-02")
 
 # or we can use the alias
 page.clock.system_time = Time.now
-page.clock.system_time = Time.parse("2020-02-02")
+page.clock.system_time = Time.utc(2020, 2, 2)
 page.clock.system_time = "2020-02-02"
 ```
