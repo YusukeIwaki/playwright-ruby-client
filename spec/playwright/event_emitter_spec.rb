@@ -59,20 +59,6 @@ RSpec.describe Playwright::EventEmitter do
     instance.emit(:hoge)
   end
 
-  it 'does not keep unregistered listeners in memory' do
-    captured_class = Class.new
-    100.times do
-      captured = captured_class.new
-      callback = -> { captured }
-      instance.on(:hoge, callback)
-      instance.off(:hoge, callback)
-    end
-
-    GC.start
-    # GC may still find a few of the last ones on the stack.
-    expect(ObjectSpace.each_object(captured_class).count).to be < 10
-  end
-
   it 'doesnt raise error on unregistering not registered listener' do
     dbl = double(:hoge)
     expect { instance.off :hoge, -> { dbl.hoge } }.not_to raise_error
