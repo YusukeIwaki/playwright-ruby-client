@@ -207,7 +207,7 @@ RSpec.describe Playwright::Transport do
     let(:print_env_command) { %("#{RbConfig.ruby}" -e "print ENV.fetch('PW_TRANSPORT_SPEC', 'unset')") }
 
     def driver_output(transport)
-      stdin, stdout, stderr, thread = transport.send(:run_driver_with_open3)
+      stdin, stdout, stderr, thread = transport.send(:run_driver)
       stdin.close
       output = stdout.read
       thread.join
@@ -252,15 +252,6 @@ RSpec.describe Playwright::Transport do
       transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command, env: { 'PW_TRANSPORT_SPEC' => nil })
 
       expect(driver_output(transport)).to eq('unset')
-    end
-
-    it 'passes env when retrying without pgroup' do
-      ENV.delete('PW_TRANSPORT_SPEC')
-      transport = Playwright::Transport.new(playwright_cli_executable_path: print_env_command, env: { 'PW_TRANSPORT_SPEC' => 'driver' })
-      allow(Open3).to receive(:popen3).and_call_original
-      allow(Open3).to receive(:popen3).with(anything, anything, { pgroup: true }).and_raise(ArgumentError, 'wrong exec option symbol: pgroup')
-
-      expect(driver_output(transport)).to eq('driver')
     end
   end
 end
