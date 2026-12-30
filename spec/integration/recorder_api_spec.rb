@@ -75,6 +75,8 @@ RSpec.describe 'recorder API' do
 
   # https://github.com/microsoft/playwright/blob/release-1.64/tests/library/inspector/recorder-api.spec.ts
   it 'should not show the recorder while recording', playwright_under_test: true do
+    skip 'The recorder UI always opens in Chromium' unless chromium?
+
     with_context do |context|
       channel = Playwright::PlaywrightApi.unwrap(context).channel
       channel.send_message_to_server('startRecording', language: 'python')
