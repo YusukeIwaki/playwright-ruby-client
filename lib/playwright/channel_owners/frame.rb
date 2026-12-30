@@ -147,14 +147,17 @@ module Playwright
       request_json = event.dig('newDocument', 'request')
       request = ChannelOwners::Request.from_nullable(request_json)
       request&.response
+    ensure
+      # Stop listening if the block raised or returned early. Does nothing once the wait is over.
+      waiter&.force_fulfill(nil)
     end
 
     def wait_for_url(url, timeout: nil, waitUntil: nil)
       matcher = UrlMatcher.new(url, base_url: @page.context.send(:base_url))
-      if matcher.match?(@url)
-        wait_for_load_state(state: waitUntil, timeout: timeout)
-      else
-        expect_navigation(timeout: timeout, url: url, waitUntil: waitUntil)
+      expect_navigation(timeout: timeout, url: url, waitUntil: waitUntil) do
+        # Events arrive on another thread. Check the current URL only once we are listening,
+        # so that no navigation is missed after the check.
+        return wait_for_load_state(state: waitUntil, timeout: timeout) if matcher.match?(@url)
       end
     end
 

@@ -68,17 +68,16 @@ module Playwright
 
     private def fulfill(result)
       cleanup
-      return if @result.resolved?
-      @result.fulfill(result)
+      # Another thread may be resolving it at the same time, so don't raise if it already is.
+      return unless @result.fulfill(result, false)
       send_wait_info(waitId: @wait_id, phase: 'after')
     end
 
     private def reject(error)
       cleanup
-      return if @result.resolved?
       klass = error.is_a?(TimeoutError) ? TimeoutError : Error
       ex = klass.new(message: "#{error.message}#{format_log_recording(@logs)}")
-      @result.reject(ex)
+      return unless @result.reject(ex, false)
       send_wait_info(waitId: @wait_id, phase: 'after', error: ex.message)
     end
 

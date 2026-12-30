@@ -51,6 +51,26 @@ RSpec.describe 'Page#wait_for_url' do
     end
   end
 
+  it 'WA-113 should work with commit', sinatra: true do
+    script_response_promise = Concurrent::Promises.resolvable_future
+    sinatra.get('/script.js') { script_response_promise.value! }
+    sinatra.get('/empty.html') { '<title>Hello</title><script src="script.js"></script>' }
+
+    with_page do |page|
+      Concurrent::Promises.future { page.goto(server_empty_page) }
+      page.wait_for_url('**/empty.html', waitUntil: 'commit')
+      expect(page.title).to eq('Hello')
+    end
+  ensure
+    script_response_promise.fulfill('')
+  end
+
+  it 'WA-114 should work with commit and about:blank' do
+    with_page do |page|
+      page.wait_for_url('about:blank', waitUntil: 'commit')
+    end
+  end
+
   it 'should work with clicking on anchor links', sinatra: true do
     with_page do |page|
       page.goto(server_empty_page)
